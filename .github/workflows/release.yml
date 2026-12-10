@@ -1,0 +1,39 @@
+name: Create Web release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create source release notes
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          {
+            echo "## 拍片哥工作台 v${VERSION}"
+            echo
+            echo "独立自托管 Web 应用。部署方式见 [Docker Compose 安装文档](docs/install.md)。"
+            echo
+            echo "对应容器镜像由 Publish Docker image 工作流发布至 GHCR。"
+            echo
+            echo '```bash'
+            echo 'docker compose pull && docker compose up -d'
+            echo '```'
+          } > RELEASE_NOTES.md
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          body_path: RELEASE_NOTES.md
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

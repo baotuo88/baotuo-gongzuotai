@@ -1,0 +1,14 @@
+Paipiange Comic Studio - StoryDiffusion Worker Integration
+
+This integration interfaces with StoryDiffusion:
+  Upstream repository: https://github.com/HVision-NKU/StoryDiffusion
+  License: Apache License, Version 2.0 (Apache-2.0)
+
+Modifications and architectural notes:
+  - Replaced public Gradio demo launching (share=True) with a loopback-only
+    FastAPI HTTP worker (127.0.0.1:8196) protected by Bearer token authentication.
+  - Added single-GPU execution locking, per-job state/CUDA cache cleanup,
+    anchor-plan index mapping, and explicit capability validation.
+  - Upstream model weights, SDXL checkpoints, and PhotoMaker weights are NOT
+    bundled in this repository; users must review and comply with each model's
+    individual license terms before downloading or using them commercially.

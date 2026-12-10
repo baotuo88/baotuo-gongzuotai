@@ -1,0 +1,84 @@
+{
+  "name": "paipiange-web",
+  "version": "0.3.16",
+  "description": "独立部署的本地优先 AI 内容创作 Web 工作台。",
+  "license": "MIT",
+  "author": "paipiange contributors",
+  "keywords": [
+    "ai-content",
+    "content-creation",
+    "wechat",
+    "xiaohongshu",
+    "comfyui",
+    "remotion",
+    "self-hosted"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/baotuo88/baotuo-gongzuotai.git"
+  },
+  "homepage": "https://github.com/baotuo88/baotuo-gongzuotai#readme",
+  "bugs": {
+    "url": "https://github.com/baotuo88/baotuo-gongzuotai/issues"
+  },
+  "type": "module",
+  "main": "./lib/server.js",
+  "exports": {
+    ".": "./lib/server.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "lib",
+    "locale",
+    "README.md",
+    "CHANGELOG.md",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "scripts": {
+    "dev": "vite",
+    "start": "node --env-file-if-exists=.env.local lib/server.js",
+    "typecheck": "tsc --noEmit",
+    "build:preview": "vite build",
+    "build:server": "tsdown",
+    "build": "pnpm typecheck && pnpm build:preview && pnpm build:server",
+    "test": "vitest run",
+    "sync:prompts": "node scripts/sync-prompt-library.mjs",
+    "sync:welfare": "node scripts/sync-tool-welfare.mjs",
+    "sync:about:github": "node scripts/sync-about-github.mjs",
+    "prepack": "pnpm build:server",
+    "prepublishOnly": "pnpm typecheck && pnpm test && pnpm build:server",
+    "release": "pnpm typecheck && pnpm test && pnpm build && npm pack --pack-destination .artifacts"
+  },
+  "dependencies": {
+    "@phosphor-icons/react": "^2.1.10",
+    "@react-three/fiber": "8.18.0",
+    "@remotion/bundler": "4.0.542",
+    "@remotion/cli": "4.0.542",
+    "@remotion/renderer": "4.0.542",
+    "@remotion/three": "4.0.542",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "remotion": "4.0.542",
+    "three": "^0.170.0",
+    "typescript": "^5.8.3",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "9.6.0",
+    "@types/node": "^24.10.1",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@types/ws": "^8.18.2",
+    "@vitejs/plugin-react": "^5.1.1",
+    "better-sqlite3": "12.11.1",
+    "tsdown": "^0.17.2",
+    "typescript": "^5.9.3",
+    "vite": "^7.2.2",
+    "vitest": "3.2.4"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "packageManager": "pnpm@9.11.0"
+}

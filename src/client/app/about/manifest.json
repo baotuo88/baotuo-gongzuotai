@@ -1,0 +1,13 @@
+{
+  "generatedAt": "2026-12-09T23:56:14.829Z",
+  "source": {
+    "kind": "local",
+    "path": "ai_prompt_ppg"
+  },
+  "datasets": {
+    "githubProjects": {
+      "file": "githubProjects.data.ts",
+      "count": 20
+    }
+  }
+}

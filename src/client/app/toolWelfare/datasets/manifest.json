@@ -1,0 +1,21 @@
+{
+  "generatedAt": "2026-12-10T01:20:12.274Z",
+  "source": {
+    "kind": "local",
+    "path": "ai_prompt_ppg"
+  },
+  "datasets": {
+    "software": {
+      "file": "software.data.ts",
+      "count": 641
+    },
+    "websites": {
+      "file": "websites.data.ts",
+      "count": 12
+    },
+    "welfare": {
+      "file": "welfare.data.ts",
+      "count": 23
+    }
+  }
+}

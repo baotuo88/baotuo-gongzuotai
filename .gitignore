@@ -1,0 +1,38 @@
+node_modules/
+dist/
+/lib/
+*.tgz
+*.log
+# vendored 视频引擎里嵌套的构建产物 lib/（随引擎 copy，非源码，不入库）
+src/host/videoEngine/**/lib/
+.env
+.env.*
+!.env.example
+*.sqlite
+*.sqlite3
+data/
+uploads/
+backups/
+.artifacts/
+.workbuddy/
+.DS_Store
+Thumbs.db
+
+# 参考材料 / 解包产物（不入库）
+# 注意：assets/ui-reference.png 为含真实对话内容的产品截图，仅本地保留、不进公开仓库
+main.js
+ai_image_studio_workbench/
+/assets/
+/docs/screenshots/
+
+# 创作素材 / 技能包（可能含用户内容，不入库）
+*.zip
+
+# 第三方参考仓库（lemo-opuscar，含 CC BY-NC 文档与演示视频，仅本地参考，不入库）
+/vendor/
+
+# 注意：src/host/vendor/ 下只有 vendored 的 better-sqlite3 JS wrapper（服务运行时依赖），
+# 必须入库，故此处不整体忽略 src/host/vendor/。
+
+# 风格库中间产物（styles.meta.json 由 build-styles.ts 生成，不入库）
+src/host/videogen/styles/styles.meta.json

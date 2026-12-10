@@ -1,0 +1,11 @@
+# StoryDiffusion 独立 Python 虚拟环境依赖（请勿混装到宿主 Node 依赖中）
+# 参考上游 HVision-NKU/StoryDiffusion 依赖，需在独立 venv/conda 中按本机 CUDA 版本安装 PyTorch。
+fastapi==0.115.6
+uvicorn==0.34.0
+pillow==10.4.0
+safetensors==0.4.5
+accelerate==0.34.2
+transformers==4.44.2
+diffusers==0.25.0
+# torch 需按本机 NVIDIA CUDA 版本单独安装，例如：
+# pip install torch==2.0.1+cu118 torchvision==0.15.2+cu118 --index-url https://download.pytorch.org/whl/cu118

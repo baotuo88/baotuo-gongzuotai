@@ -1,0 +1,15 @@
+{
+  "generatedAt": "2026-12-02T03:36:29.331Z",
+  "source": {
+    "kind": "local",
+    "path": "ai_prompt_ppg"
+  },
+  "prompts": {
+    "file": "prompts.data.ts",
+    "count": 1145
+  },
+  "gptImage2": {
+    "file": "gpt-image-2.data.ts",
+    "count": 541
+  }
+}

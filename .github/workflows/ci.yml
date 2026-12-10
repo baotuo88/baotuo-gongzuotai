@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: Typecheck + Test + Build
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node-version: [20, 22]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.11.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Run tests
+        run: pnpm test
+
+      - name: Build standalone Web app
+        run: pnpm build
+
+      - name: Verify standalone outputs
+        run: |
+          test -f dist/index.html
+          test -f lib/server.js
+
+      - name: Build Docker image
+        run: docker build -t paipiange-web:ci .
+
+      - name: Smoke-test Docker container
+        shell: bash
+        run: |
+          docker run -d --name paipiange-ci-smoke \
+            -p 127.0.0.1:18080:8080 \
+            -e PAIPIANGE_ADMIN_PASSWORD=ci-test-password-only \
+            -e PAIPIANGE_SESSION_SECRET=ci-test-session-secret-with-more-than-32-chars \
+            paipiange-web:ci
+          trap 'docker rm -f paipiange-ci-smoke >/dev/null 2>&1 || true' EXIT
+
+          ready=false
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:18080/healthz >/dev/null; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" != true ]; then
+            docker logs paipiange-ci-smoke
+            exit 1
+          fi
+
+          curl --fail --silent --show-error \
+            -c /tmp/paipiange-ci-cookies.txt \
+            -H 'Content-Type: application/json' \
+            --data '{"password":"ci-test-password-only"}' \
+            http://127.0.0.1:18080/api/paipiange.auth.login >/dev/null
+          curl --fail --silent --show-error \
+            -b /tmp/paipiange-ci-cookies.txt \
+            http://127.0.0.1:18080/api/paipiange.health >/dev/null
+
+      - name: Dry-run pack
+        run: npm pack --dry-run
