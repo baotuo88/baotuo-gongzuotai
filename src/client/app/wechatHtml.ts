@@ -33,7 +33,7 @@ export interface WechatArticleInput {
   content: string
   /** 顶部眉题（可选），如栏目名。 */
   eyebrow?: string
-  /** 底部署名（可选），默认“拍片哥工作台”。 */
+  /** 底部署名（可选），默认“宝拓创作台”。 */
   footer?: string
 }
 
@@ -41,7 +41,7 @@ export interface WechatArticleInput {
 export function buildWechatArticleHtml(input: WechatArticleInput): string {
   const title = (input.title || '未命名文章').trim()
   const body = renderMarkdown(input.content || '')
-  const footer = input.footer ?? '拍片哥工作台 · 本地创作'
+  const footer = input.footer ?? '宝拓创作台 · 本地创作'
 
   const eyebrowHtml = input.eyebrow
     ? `<p style="text-align:center;letter-spacing:4px;color:#b9a07e;font-size:13px;margin:0 0 6px;">${escapeInline(input.eyebrow)}</p>`

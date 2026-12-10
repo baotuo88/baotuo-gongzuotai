@@ -410,7 +410,7 @@ export function buildStyleExportZip(
   })
   entries.push({
     name: 'README.txt',
-    data: encoder.encode(`拍片哥工作台手绘漫画风格包：${style.name}\n导入方式：在「手绘漫画 → 画风 → 导入风格」中上传本 ZIP 文件。\n`),
+    data: encoder.encode(`宝拓创作台手绘漫画风格包：${style.name}\n导入方式：在「手绘漫画 → 画风 → 导入风格」中上传本 ZIP 文件。\n`),
   })
 
   const safeName = style.name.replace(/[\\/:*?"<>|#\s]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '') || 'comic-style'

@@ -27,7 +27,7 @@ AGENTS.md 中「视频生成仅实现明确占位、不得创建真实任务、�
 
 ```bash
 node --experimental-strip-types scripts/video-prototype/main.ts \
-  --title "拍片哥工作台" \
+  --title "宝拓创作台" \
   --subtitle "本地轻量视频渲染原型 · 逐帧出片" \
   --footer "PAIPIANGE CREATIVE" \
   --duration 5 --fps 24 --width 1280 --height 720

@@ -33,7 +33,7 @@ function parseArgs(argv: string[]): CliArgs {
     return idx >= 0 && argv[idx + 1] ? argv[idx + 1] : fallback
   }
   return {
-    title: get('title', '拍片哥工作台'),
+    title: get('title', '宝拓创作台'),
     subtitle: get('subtitle', '本地轻量视频渲染原型 · AI 写代码，逐帧出片'),
     footer: get('footer', 'PAIPIANGE · CREATIVE STUDIO'),
     durationSec: Number(get('duration', '5')),

@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Paipiange (dsh-paipiange)",
-    "description": "A local-first AI content creation workbench for DeepSeek Harness: multi-platform copywriting, image and video generation, and Q-version couple comics for WeChat, Xiaohongshu, Zhihu and Toutiao, from topic selection to publishing."
+    "title": "Baotuo AI Creative Studio (paipiange)",
+    "description": "A local-first, self-hosted AI content creation web app for multi-platform writing, images, video, comics and publishing workflows."
   }
 }

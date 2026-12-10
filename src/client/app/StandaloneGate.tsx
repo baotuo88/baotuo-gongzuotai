@@ -51,7 +51,7 @@ export function StandaloneGate() {
   }
 
   if (state === 'checking') {
-    return <div className="pa-root pa-auth-shell" data-theme="amber" role="status">正在连接拍片哥工作台…</div>
+    return <div className="pa-root pa-auth-shell" data-theme="amber" role="status">正在连接宝拓创作台…</div>
   }
 
   if (state === 'signed-in') {
@@ -68,7 +68,7 @@ export function StandaloneGate() {
       <section className="pa-auth-card" aria-labelledby="pa-auth-title">
         <div className="pa-auth-mark" aria-hidden="true">拍</div>
         <p className="pa-auth-eyebrow">PAIPIANGE · SELF-HOSTED</p>
-        <h1 id="pa-auth-title">拍片哥工作台</h1>
+        <h1 id="pa-auth-title">宝拓创作台</h1>
         <p className="pa-auth-description">请输入部署时设置的管理员密码，进入你的本地创作空间。</p>
         <form onSubmit={submit}>
           <label htmlFor="pa-admin-password">管理员密码</label>

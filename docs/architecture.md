@@ -1,6 +1,6 @@
 # 架构说明
 
-拍片哥工作台是一个单实例、自托管 Web 产品。前端由浏览器加载；独立 Node 服务托管静态页面、提供 API、管理登录会话并装配创作服务。应用不依赖 DeepSeek Harness、Cordis 或 Electron。
+宝拓 AI 创作工作台是一个单实例、自托管 Web 产品。前端由浏览器加载；独立 Node 服务托管静态页面、提供 API、管理登录会话并装配创作服务。应用不依赖 DeepSeek Harness、Cordis 或 Electron。
 
 ```text
 浏览器（React SPA）

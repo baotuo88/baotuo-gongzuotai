@@ -1,5 +1,5 @@
 """
-拍片哥工作台 · 独立 StoryDiffusion 推理 Worker（遵循 TECH_SPEC 第 8 节契约）
+宝拓创作台 · 独立 StoryDiffusion 推理 Worker（遵循 TECH_SPEC 第 8 节契约）
 
 设计约束：
 - 默认仅绑定回环地址 127.0.0.1:8196（严禁开启 Gradio 公开 share=True）。

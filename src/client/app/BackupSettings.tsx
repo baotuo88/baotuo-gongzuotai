@@ -99,7 +99,7 @@ export function BackupSettings({ onToast }: { onToast: ToastFn }) {
       try {
         await restartApp()
       } catch {
-        onToast('数据已恢复，但自动重启失败，请手动重启拍片哥工作台服务', 'warning')
+        onToast('数据已恢复，但自动重启失败，请手动重启宝拓创作台服务', 'warning')
       }
       void result
     } catch (cause) {

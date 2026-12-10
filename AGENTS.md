@@ -1,8 +1,8 @@
-# 拍片哥工作台（paipiange）仓库协作规范
+# 宝拓 AI 创作工作台（paipiange）仓库协作规范
 
 ## 产品与实现范围
 
-- 产品展示名称统一使用“拍片哥工作台”，内部稳定标识统一使用 `paipiange`。
+- 产品全名统一使用“宝拓 AI 创作工作台”，界面简称“宝拓创作台”；内部稳定标识统一使用 `paipiange`。
 - 交付形态为独立 Web 应用；不依赖 DeepSeek Harness / Electron，不保留旧插件作为交付目标。
 - Web 入口为普通浏览器单页应用，由独立 Node 服务托管并提供 API；Docker Compose 是正式自托管部署方式。
 - GitHub Actions 验证并构建 GHCR 容器镜像；正式交付不发布 Harness 插件或 npm 插件包。

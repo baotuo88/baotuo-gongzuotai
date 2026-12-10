@@ -1,6 +1,6 @@
 # 贡献指南（Contributing）
 
-感谢你有意为拍片哥工作台（`paipiange`）做贡献！这是独立部署的自托管 Web 产品，不再发布 Harness 插件。
+感谢你有意为宝拓 AI 创作工作台（`paipiange`）做贡献！这是独立部署的自托管 Web 产品，不再发布 Harness 插件。
 
 ## 先做这几件事
 

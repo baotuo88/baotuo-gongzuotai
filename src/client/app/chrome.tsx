@@ -46,7 +46,7 @@ export function Sidebar({
         <div className="pa-brand">
           <div className="pa-brand__mark"><FilmSlate aria-hidden="true" size={24} weight="duotone" /></div>
           <div className="pa-brand__copy">
-            <strong>拍片哥工作台</strong>
+            <strong>宝拓创作台</strong>
             <span>让创作更简单</span>
           </div>
           <button type="button" className="pa-icon-button pa-sidebar__mobile-close" aria-label="关闭菜单" onClick={onCloseMobile}>
@@ -59,7 +59,7 @@ export function Sidebar({
           <span>搜索工作区</span>
         </button>
 
-        <nav className="pa-nav" aria-label="拍片哥工作台主导航">
+        <nav className="pa-nav" aria-label="宝拓创作台主导航">
           {groups.map((group) => {
             const items = navigation.filter((item) => item.group === group)
             return (
@@ -106,7 +106,7 @@ export function Sidebar({
               className="pa-about-link"
               data-active={activePage === 'about'}
               aria-label="关于"
-              title="关于拍片哥工作台"
+              title="关于宝拓创作台"
               aria-current={activePage === 'about' ? 'page' : undefined}
               onClick={() => onNavigate('about')}
             >
@@ -176,7 +176,7 @@ export function Topbar({
         <button type="button" className="pa-icon-button" aria-label="通知" onClick={() => onToast('当前没有新通知')}>
           <Bell aria-hidden="true" size={19} />
         </button>
-        <button type="button" className="pa-avatar" aria-label="打开本地工作区信息" onClick={() => onToast('拍片哥工作台 · 本地优先模式')}>拍</button>
+        <button type="button" className="pa-avatar" aria-label="打开本地工作区信息" onClick={() => onToast('宝拓 AI 创作工作台 · 本地优先模式')}>宝</button>
       </div>
     </header>
   )
@@ -325,7 +325,7 @@ export function Hero({
       )}
       <div className="pa-hero__shade" />
       <div className="pa-hero__content">
-        <span className="pa-overline">PAIPIANGE CREATIVE STUDIO</span>
+        <span className="pa-overline">BAOTUO AI CREATIVE STUDIO</span>
         <h1>AI 赋能创作<br />让灵感，触手可及</h1>
         <p>文章生成 · 图片创作 · 视频策划 · 一站式内容工作台</p>
         <div className="pa-hero__actions">

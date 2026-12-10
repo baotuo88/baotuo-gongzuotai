@@ -117,7 +117,7 @@ function buildUserPrompt(input: VideoCoderInput): string {
     '',
     `标题：${input.topic}`,
     input.subtitle ? `副标题：${input.subtitle}` : '',
-    `落款：拍片哥工作台`,
+    `落款：宝拓创作台`,
     styleNote,
     '',
     '请直接返回严格 JSON。',

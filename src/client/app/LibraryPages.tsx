@@ -381,7 +381,7 @@ export function AssetsPage({ onToast }: { onToast: (message: string, tone?: Toas
         ? { maxWidth: 1280, quality: 0.8 }
         : processMode === 'cover'
           ? { cover: { width: 900, height: 383 } }
-          : { cover: { width: 900, height: 383 }, watermark: processWatermark.trim() || '拍片哥工作台' }
+          : { cover: { width: 900, height: 383 }, watermark: processWatermark.trim() || '宝拓创作台' }
       const blob = await processImage(assetUrl(processAsset.id), opts)
       setProcessPreview({ url: URL.createObjectURL(blob), blob })
     } catch (cause) {
@@ -603,7 +603,7 @@ export function AssetsPage({ onToast }: { onToast: (message: string, tone?: Toas
               {processMode === 'cover-watermark' && (
                 <label className="pa-field" style={{ marginTop: 12 }}>
                   <span>水印文字</span>
-                  <input type="text" value={processWatermark} onChange={(e) => setProcessWatermark(e.target.value)} placeholder="默认：拍片哥工作台" maxLength={30} />
+                  <input type="text" value={processWatermark} onChange={(e) => setProcessWatermark(e.target.value)} placeholder="默认：宝拓创作台" maxLength={30} />
                 </label>
               )}
               <p className="pa-muted" style={{ marginTop: 12 }}>压缩：限宽 1280px、80% 质量；头图：裁切填充到公众号头图比例；结果将作为新素材保存，不影响原图。</p>

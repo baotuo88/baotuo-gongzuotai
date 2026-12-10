@@ -460,7 +460,7 @@ export function ComicStudioPage({
         {!hostConnected ? (
           <div className="pa-comic__alert" data-tone="danger" role="status">
             <span>
-              服务未连接，当前无法提交漫画生成任务。请确认拍片哥工作台服务正在运行。
+              服务未连接，当前无法提交漫画生成任务。请确认宝拓创作台服务正在运行。
               {hostError ? `（详情：${hostError}）` : ''}
             </span>
             <button type="button" className="pa-comic__btn pa-comic__btn--sm" onClick={() => void refreshMeta()}>

@@ -1,6 +1,6 @@
 # 安装与部署
 
-拍片哥工作台当前交付形态为独立 Web 应用，通过 Docker Compose 自托管；不需要安装 DeepSeek Harness 或 Electron。
+宝拓 AI 创作工作台当前交付形态为独立 Web 应用，通过 Docker Compose 自托管；不需要安装 DeepSeek Harness 或 Electron。
 
 ## Docker Compose
 

@@ -142,7 +142,7 @@ export function storybookError(cause: unknown): string {
   if (cause instanceof SyntaxError) return '未收到有效的服务响应。请确认独立服务正在运行后重试。'
   if (cause instanceof HostError) {
     if (cause.status === 409) return `版本或状态冲突：${cause.message}。请刷新后核对；未保存编辑仍保留，不会自动覆盖。`
-    if (cause.status === 0 || cause.status === 503) return '服务不可用，无法保存或生成。请确认拍片哥工作台服务正在运行后重试；童话书不保存到浏览器。'
+    if (cause.status === 0 || cause.status === 503) return '服务不可用，无法保存或生成。请确认宝拓创作台服务正在运行后重试；童话书不保存到浏览器。'
     if (cause.status === 404) return '作品不存在、已隐藏，或 Host 尚未安装童话书接口。请返回作品库检查。'
   }
   return cause instanceof Error ? cause.message : '操作失败，请重试。'

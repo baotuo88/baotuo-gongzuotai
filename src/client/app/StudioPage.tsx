@@ -374,7 +374,7 @@ export function StudioPage({ studio, initialCreation, resumeTask = null, initial
         title: title.trim() || topic.trim() || '小红书图文',
         body: content.trim().slice(0, 400),
         tags: tags.filter((t) => t.trim()).slice(0, 6),
-        footer: '拍片哥工作台',
+        footer: '宝拓创作台',
       })
       const file = new File([blob], `xiaohongshu-card-${Date.now()}.png`, { type: 'image/png' })
       await uploadAsset(file, creationId)

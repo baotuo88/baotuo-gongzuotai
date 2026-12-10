@@ -86,7 +86,7 @@ export function buildWechatComicHtml(input: {
     ].join('')
   }).join('')
 
-  const footer = input.footer?.trim() || '拍片哥工作台 · 本地创作'
+  const footer = input.footer?.trim() || '宝拓创作台 · 本地创作'
   return [
     '<section style="padding:18px 10px;font-family:\'PingFang SC\',\'Microsoft YaHei\',sans-serif;color:#3a2a1a;line-height:1.8;word-break:break-word;">',
     `<h1 style="margin:0 0 18px;text-align:center;color:#8c5a2b;font-size:23px;line-height:1.45;">${escapeHtml(input.title)}</h1>`,

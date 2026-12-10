@@ -1,6 +1,6 @@
 # StoryDiffusion 独立推理 Worker（按需部署）
 
-本目录提供拍片哥工作台「手绘漫画」Tab 接入 [HVision-NKU/StoryDiffusion](https://github.com/HVision-NKU/StoryDiffusion)（Apache-2.0）所需的独立 Python 推理服务，与宿主 npm 插件解耦，不会在 `npm install` 时下载 PyTorch 或几十 GB 权重。
+本目录提供宝拓创作台「手绘漫画」Tab 接入 [HVision-NKU/StoryDiffusion](https://github.com/HVision-NKU/StoryDiffusion)（Apache-2.0）所需的独立 Python 推理服务，不会在 `npm install` 时下载 PyTorch 或几十 GB 权重。
 
 ## 硬件与限制说明
 
@@ -29,4 +29,4 @@ $env:STORYDIFFUSION_TOKEN = "请替换为你自己的随机强口令"
 python engines/storydiffusion/worker.py
 ```
 
-随后在拍片哥工作台「手绘漫画 → 引擎设置 → StoryDiffusion」中填入 `http://127.0.0.1:8196` 与对应 Token，点击「测试连接」验证。
+随后在宝拓创作台「手绘漫画 → 引擎设置 → StoryDiffusion」中填入 `http://127.0.0.1:8196` 与对应 Token，点击「测试连接」验证。

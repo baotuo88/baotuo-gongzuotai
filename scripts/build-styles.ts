@@ -1,5 +1,5 @@
 /**
- * 拍片哥工作台 · 风格库构建脚本
+ * 宝拓创作台 · 风格库构建脚本
  *
  * 三个命令：
  *   extract  从 vendor/lemo-opuscar 抽取客观元数据 -> styles.meta.json（中间产物）

@@ -187,7 +187,7 @@ export function BackendManager({ onToast }: { onToast: Toast }) {
       )}
 
       {!hostReachable && loaded && (
-        <div className="pa-backend-manager__warn">服务未连接，无法读取或保存后端配置。请确认拍片哥工作台服务正在运行。</div>
+        <div className="pa-backend-manager__warn">服务未连接，无法读取或保存后端配置。请确认宝拓创作台服务正在运行。</div>
       )}
 
       <div className="pa-backend-manager__group">

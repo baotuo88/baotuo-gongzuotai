@@ -155,7 +155,7 @@ export async function generateVideo(
       const fallback = generateFallbackHtml({
         title: request.topic,
         subtitle: request.subtitle || 'AI 视频工作台 · 本地逐帧出片',
-        footer: '拍片哥工作台',
+        footer: '宝拓创作台',
         durationSec,
         fps,
         width,
@@ -452,8 +452,8 @@ function buildSceneFallbackHtml(
 ): string {
   return generateFallbackHtml({
     title: sc.title || request.topic,
-    subtitle: sc.subtitle || '拍片哥工作台 · 多幕本地出片',
-    footer: '拍片哥工作台',
+    subtitle: sc.subtitle || '宝拓创作台 · 多幕本地出片',
+    footer: '宝拓创作台',
     durationSec: sceneDur,
     fps,
     width,

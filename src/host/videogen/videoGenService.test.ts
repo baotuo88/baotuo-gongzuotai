@@ -29,7 +29,7 @@ describe.skipIf(!hasVideoToolchain())('generateVideo', () => {
   it('降级到内置模板并产出非空 MP4', async () => {
     const result = await generateVideo(
       mockLlm,
-      { topic: '拍片哥工作台', subtitle: '验证', aspectRatio: '16:9', durationSec: 2, fps: 24, provider: 'mock', model: 'mock' },
+      { topic: '宝拓创作台', subtitle: '验证', aspectRatio: '16:9', durationSec: 2, fps: 24, provider: 'mock', model: 'mock' },
       {},
     )
     expect(result.usedFallback).toBe(true)

@@ -2,7 +2,7 @@
 
 本目录 `src/host/videoEngine/` 是从开源项目
 [Merziller/dsh-video-workbench](https://github.com/Merziller/dsh-video-workbench)
-（MIT License，作者 Merziller）vendor 进来的**本地视频渲染引擎**，供拍片哥工作台的
+（MIT License，作者 Merziller）vendor 进来的**本地视频渲染引擎**，供宝拓创作台的
 「Remotion 双引擎」视频生成能力复用。
 
 ## 版权与署名
@@ -65,7 +65,7 @@ export const BUNDLED_FONTS_DIR =
 
 ## 运行时依赖（Remotion 全家桶）
 
-引擎通过 `resolveRemotionRuntime()` 动态定位以下 npm 依赖（已声明在拍片哥工作台的
+引擎通过 `resolveRemotionRuntime()` 动态定位以下 npm 依赖（已声明在宝拓创作台的
 `package.json` dependencies，由 dsh 的 pnpm 安装）：
 
 - `@remotion/bundler` / `@remotion/renderer` / `@remotion/cli` / `@remotion/three`（4.0.542）
