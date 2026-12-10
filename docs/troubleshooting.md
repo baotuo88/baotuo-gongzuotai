@@ -7,7 +7,7 @@
 - 查看服务状态：`docker compose ps`。
 - 查看启动日志：`docker compose logs --tail=200 paipiange`。
 - 检查 `.env` 中管理员密码至少 12 位、会话签名密钥至少 32 位，并确认服务端口未被占用。
-- Compose 默认只监听本机 `127.0.0.1:8080`；远程访问请通过 HTTPS 反向代理，并设置 `PAIPIANGE_COOKIE_SECURE=true`。
+- Compose 默认只监听本机 `127.0.0.1:3033`；容器内部端口仍为 8080。远程访问请通过 HTTPS 反向代理，并设置 `PAIPIANGE_COOKIE_SECURE=true`。
 
 ## 登录失败或登录后反复退出
 

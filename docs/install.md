@@ -19,7 +19,7 @@ docker compose pull
 docker compose up -d
 ```
 
-服务默认映射到本机 `127.0.0.1:8080`。远程使用时应由 HTTPS 反向代理提供 TLS，并将 `PAIPIANGE_COOKIE_SECURE=true`。SQLite、上传素材、导出与备份保存在 `paipiange-data` 命名卷。
+服务默认映射到本机 `127.0.0.1:3033`（容器内部仍使用 8080）。远程使用时应由 HTTPS 反向代理提供 TLS，并将 `PAIPIANGE_COOKIE_SECURE=true`。SQLite、上传素材、导出与备份保存在 `paipiange-data` 命名卷。
 
 容器通过 `/healthz` 执行 Docker 健康检查。查看服务状态和日志：
 

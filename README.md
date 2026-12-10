@@ -19,7 +19,7 @@ docker compose pull
 docker compose up -d
 ```
 
-默认仅监听 `127.0.0.1:8080`。在服务器部署时建议放在 HTTPS 反向代理后；配置代理启用 TLS 后，在 `.env` 设置 `PAIPIANGE_COOKIE_SECURE=true`。数据存于 Docker 命名卷 `paipiange-data`，升级或重建容器时不会随容器删除。若接入部署在宿主机上的 ComfyUI，容器内可使用 `http://host.docker.internal:8188`。
+默认仅监听 `127.0.0.1:3033`（容器内部仍使用 8080）。在服务器部署时建议放在 HTTPS 反向代理后；配置代理启用 TLS 后，在 `.env` 设置 `PAIPIANGE_COOKIE_SECURE=true`。数据存于 Docker 命名卷 `paipiange-data`，升级或重建容器时不会随容器删除。若接入部署在宿主机上的 ComfyUI，容器内可使用 `http://host.docker.internal:8188`。
 
 容器提供 `/healthz` 健康检查。首次启动完成后可用 `docker compose ps` 确认服务状态；日志可用 `docker compose logs -f paipiange` 查看。
 
