@@ -27,6 +27,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # Tests exercise SQLite repositories; build the platform/Node ABI binding
+      # explicitly, just as the standalone Docker image does.
+      - name: Build better-sqlite3 native binding
+        run: pnpm rebuild better-sqlite3
+
       - name: Typecheck
         run: pnpm typecheck
 
