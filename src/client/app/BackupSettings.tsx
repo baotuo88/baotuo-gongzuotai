@@ -117,7 +117,7 @@ export function BackupSettings({ onToast }: { onToast: ToastFn }) {
           <div><h2>备份与恢复</h2><p>手动创建数据快照，可下载到磁盘；恢复会覆盖当前数据并自动重启服务生效。</p></div>
           <button type="button" className="pa-secondary-button" onClick={onCreate} disabled={busy}><Plus aria-hidden="true" size={16} />{busy ? '创建中…' : '创建备份'}</button>
         </div>
-        <p className="pa-muted">备份包含完整数据库、模型配置以及童话书昵称、正文、私有素材引用和任务提示词；不包含图片文件本身。请勿公开或上传备份。删除原照不会清除旧备份或供应商副本；恢复后的童话书任务会暂停，核对费用后须手动继续。</p>
+        <p className="pa-muted">新备份使用 AES-256-GCM 加密；旧的 .sqlite 备份仍是未加密文件。备份包含模型、TTS、公众号等后端凭证，以及童话书正文、私有素材引用和任务提示词，不含图片文件本身。请单独保管 .env 中的 PAIPIANGE_BACKUP_KEY：密钥丢失后加密备份无法恢复，轮换密钥也不会重加密旧备份。删除原照不会清除旧备份或供应商副本；恢复后的童话书任务会暂停，核对费用后须手动继续。</p>
         {policy && (
           <div className="pa-backup-policy">
             <label className="pa-toggle-row">

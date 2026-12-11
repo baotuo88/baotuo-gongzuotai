@@ -274,8 +274,6 @@ export function StudioPage({ studio, initialCreation, resumeTask = null, initial
       const queued = await enqueueTextGeneration({
           provider: currentTextBackend?.text?.provider ?? '',
           model: textModelId || (currentTextBackend?.text?.model ?? ''),
-          baseUrl: currentTextBackend?.text?.baseUrl ?? '',
-          apiKey: currentTextBackend?.text?.apiKey ?? '',
           backendId: currentTextBackend?.id ?? '',
           studio: studio as 'article' | 'headline' | 'marketing' | 'xiaohongshu',
           topic: topic.trim(),
@@ -332,8 +330,6 @@ export function StudioPage({ studio, initialCreation, resumeTask = null, initial
       const queued = await enqueueTextGeneration({
         provider: currentTextBackend.text?.provider ?? '',
         model: textModelId || (currentTextBackend.text?.model ?? ''),
-        baseUrl: currentTextBackend.text?.baseUrl ?? '',
-        apiKey: currentTextBackend.text?.apiKey ?? '',
         backendId: currentTextBackend.id ?? '',
         studio: studio as 'article' | 'headline' | 'marketing' | 'xiaohongshu',
         topic: buildRecastPrompt(content, platform),

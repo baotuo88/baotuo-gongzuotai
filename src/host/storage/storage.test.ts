@@ -1,4 +1,4 @@
-import { existsSync, rmSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import Database from 'better-sqlite3'
@@ -123,6 +123,38 @@ describe('Host SQLite storage', () => {
     const count = backupDb.prepare('SELECT COUNT(*) AS count FROM creations').get() as { count: number }
     expect(count.count).toBe(1)
     backupDb.close()
+    storage.close()
+  })
+
+  it('encrypts new snapshots, restores them, and keeps the safety snapshot encrypted', async () => {
+    const key = Buffer.alloc(32, 73)
+    const storage = await openTemporaryStorage(key)
+    const repository = new CreationRepository(storage.db)
+    repository.create({ type: 'article', title: '加密备份中的草稿' })
+    const backup = await storage.createBackup()
+    expect(backup.filename.endsWith('.sqlite.enc')).toBe(true)
+
+    repository.create({ type: 'article', title: '备份后新增草稿' })
+    const result = await storage.restoreBackup(backup.filename)
+    expect(result.preRestore.endsWith('.sqlite.enc')).toBe(true)
+    const reopened = new Database(storage.paths.database, { readonly: true })
+    expect((reopened.prepare('SELECT COUNT(*) AS count FROM creations').get() as { count: number }).count).toBe(1)
+    reopened.close()
+  })
+
+  it('refuses to restore a damaged encrypted backup without closing the active database', async () => {
+    const key = Buffer.alloc(32, 81)
+    const storage = await openTemporaryStorage(key)
+    const repository = new CreationRepository(storage.db)
+    repository.create({ type: 'article', title: '当前数据保留' })
+    const backup = await storage.createBackup()
+    const damaged = readFileSync(backup.path)
+    damaged[25] ^= 0xff
+    writeFileSync(backup.path, damaged)
+
+    await expect(storage.restoreBackup(backup.filename)).rejects.toThrow('解密或完整性校验失败')
+    expect(storage.db.open).toBe(true)
+    expect(repository.list({ includeDeleted: true }).map((row) => row.title)).toContain('当前数据保留')
     storage.close()
   })
 
@@ -261,8 +293,8 @@ describe('Host SQLite storage', () => {
   })
 })
 
-async function openTemporaryStorage() {
+async function openTemporaryStorage(backupKey?: Buffer) {
   const root = join(tmpdir(), `paipiange-test-${crypto.randomUUID()}`)
   temporaryRoots.push(root)
-  return PaipiangeDatabase.open({ dataRoot: root })
+  return PaipiangeDatabase.open({ dataRoot: root, backupKey })
 }

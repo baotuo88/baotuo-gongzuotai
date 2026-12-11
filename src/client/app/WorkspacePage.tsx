@@ -1,4 +1,4 @@
-import { type ReactNode } from 'react'
+import { lazy, type ReactNode } from 'react'
 import { CloudArrowUp, FolderOpen, GearSix } from '@phosphor-icons/react'
 import { getSubTabsForPage, pageMeta, quickActions, type PageId, type StudioId } from './data'
 import type { CreationRecord, CreationStatus } from './workspaceStore'
@@ -16,10 +16,11 @@ import { TemplateManager } from './TemplateManager'
 import { TemplateUsePanel } from './TemplateUsePanel'
 import { UpdateCheck } from './UpdateCheck'
 import { WechatSettings } from './WechatSettings'
-import { PromptLibraryPage } from './promptLibrary/PromptLibraryPage'
-import { ToolWelfarePage } from './toolWelfare/ToolWelfarePage'
 import { AboutPage } from './AboutPage'
 import type { PromptPreset } from './promptLibrary/catalog'
+
+const PromptLibraryPage = lazy(() => import('./promptLibrary/PromptLibraryPage').then((module) => ({ default: module.PromptLibraryPage })))
+const ToolWelfarePage = lazy(() => import('./toolWelfare/ToolWelfarePage').then((module) => ({ default: module.ToolWelfarePage })))
 
 export function CreateHub({ onOpenStudio }: { onOpenStudio: (studio: StudioId) => void }) {
   return (

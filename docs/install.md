@@ -12,7 +12,7 @@ cd baotuo-gongzuotai
 cp .env.example .env
 ```
 
-在 `.env` 中设置 `PAIPIANGE_ADMIN_PASSWORD`（至少 12 位）和 `PAIPIANGE_SESSION_SECRET`（至少 32 个随机字符），然后：
+在 `.env` 中设置 `PAIPIANGE_ADMIN_PASSWORD`（至少 12 位）、`PAIPIANGE_SESSION_SECRET`（至少 32 个随机字符），并生成独立备份密钥：`node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`，将输出填入 `PAIPIANGE_BACKUP_KEY`。妥善保管该密钥；丢失后加密备份无法恢复。然后：
 
 ```bash
 docker compose pull
@@ -39,7 +39,7 @@ pnpm install
 pnpm build
 ```
 
-设置 `PAIPIANGE_ADMIN_PASSWORD`、`PAIPIANGE_SESSION_SECRET` 后运行 `pnpm start`。运行服务需要可写的数据目录；视频渲染还需要 Chromium/Chrome 与 FFmpeg，可通过 `PAIPIANGE_BROWSER_PATH` 指定浏览器路径。
+设置 `PAIPIANGE_ADMIN_PASSWORD`、`PAIPIANGE_SESSION_SECRET`、`PAIPIANGE_BACKUP_KEY` 后运行 `pnpm start`。运行服务需要可写的数据目录；视频渲染还需要 Chromium/Chrome 与 FFmpeg，可通过 `PAIPIANGE_BROWSER_PATH` 指定浏览器路径。
 
 ## 模型服务
 
@@ -47,4 +47,4 @@ pnpm build
 
 ## 备份与升级
 
-升级前创建应用备份或备份 Docker 卷；发布新镜像后运行 `docker compose pull && docker compose up -d`。SQLite 与媒体文件在卷内，重建容器不会清除它们。恢复应用内备份后按提示重启服务。
+升级前创建应用备份或备份 Docker 卷；发布新镜像后运行 `docker compose pull && docker compose up -d`。SQLite 与媒体文件在卷内，重建容器不会清除它们。新应用备份使用 AES-256-GCM 加密；恢复时必须提供创建该备份时对应的 `PAIPIANGE_BACKUP_KEY`。旧版 `.sqlite` 备份仍兼容恢复，但未加密；修改密钥不会重加密既有备份。恢复应用内备份后按提示重启服务。

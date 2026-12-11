@@ -14,8 +14,6 @@ export async function generateStoryboard(input: {
   platform?: string
   provider?: string
   model?: string
-  baseUrl?: string
-  apiKey?: string
   backendId?: string
 }): Promise<StoryboardResult> {
   const data = await apiFetch<{ storyboard: StoryboardResult }>('.storyboard', {

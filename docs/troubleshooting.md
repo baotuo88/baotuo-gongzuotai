@@ -7,6 +7,7 @@
 - 查看服务状态：`docker compose ps`。
 - 查看启动日志：`docker compose logs --tail=200 paipiange`。
 - 检查 `.env` 中管理员密码至少 12 位、会话签名密钥至少 32 位，并确认服务端口未被占用。
+- Compose 启动还要求 `PAIPIANGE_BACKUP_KEY` 为独立的 64 位十六进制密钥；可用 `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"` 生成。
 - Compose 默认只监听本机 `127.0.0.1:3033`；容器内部端口仍为 8080。远程访问请通过 HTTPS 反向代理，并设置 `PAIPIANGE_COOKIE_SECURE=true`。
 
 ## 登录失败或登录后反复退出
@@ -36,3 +37,5 @@
 ## 数据迁移与恢复
 
 SQLite、素材、导出和备份位于 `paipiange-data` Docker 命名卷。重建容器不会清除此卷。升级或迁移前先停止服务并备份数据卷；不要直接删除卷来处理启动问题。
+
+新格式 `.sqlite.enc` 备份恢复失败时，确认 `.env` 中仍配置创建该备份时的 `PAIPIANGE_BACKUP_KEY`，并确认文件未被截断或修改。密钥不会存入数据库，无法通过重置管理员密码找回。旧 `.sqlite` 备份不使用该密钥，但文件本身未加密。

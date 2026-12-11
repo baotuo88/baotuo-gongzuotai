@@ -1,5 +1,4 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { createHmac, timingSafeEqual } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { extname, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -8,15 +7,17 @@ import { PaipiangeDatabase } from '../host/storage/database'
 import { SettingsRepository } from '../host/storage/SettingsRepository'
 import type { LlmService } from '../host/textgen/types'
 import { OpenAiLlmService } from './openAiLlmService'
+import { LoginRateLimiter, validSession } from './auth'
+import { handlePublicRoute } from './publicRoutes'
+import { parseBackupKey } from '../host/storage/backupCrypto'
 
 const dataRoot = process.env.PAIPIANGE_DATA_DIR?.trim() || './data'
 const adminPassword = process.env.PAIPIANGE_ADMIN_PASSWORD ?? ''
 const sessionSecret = process.env.PAIPIANGE_SESSION_SECRET ?? ''
+const backupKey = parseBackupKey(process.env.PAIPIANGE_BACKUP_KEY)
 const port = Number(process.env.PORT) || 8080
 const host = process.env.HOST?.trim() || '0.0.0.0'
-const sessionCookie = 'paipiange_session'
-const sessionLifetimeSeconds = 7 * 24 * 60 * 60
-const loginAttempts = new Map<string, { count: number; resetAt: number }>()
+const loginRateLimiter = new LoginRateLimiter()
 const webRoot = resolve(dirnameFromHere(), '../dist')
 const mimeTypes: Record<string, string> = {
   '.css': 'text/css; charset=utf-8',
@@ -48,53 +49,6 @@ type StandaloneRoute = {
   kind: 'exact' | 'prefix'
   path: string
   handler: (req: IncomingMessage, res: ServerResponse) => void | Promise<void>
-}
-
-function signSession(expiresAt: number): string {
-  const payload = String(expiresAt)
-  const signature = createHmac('sha256', sessionSecret).update(payload).digest('base64url')
-  return `${payload}.${signature}`
-}
-
-function validSession(request: IncomingMessage): boolean {
-  const cookieHeader = request.headers.cookie ?? ''
-  const raw = cookieHeader.split(';').map((part) => part.trim()).find((part) => part.startsWith(`${sessionCookie}=`))?.slice(sessionCookie.length + 1)
-  if (!raw) return false
-  const [expiryText, signature] = raw.split('.')
-  const expiresAt = Number(expiryText)
-  if (!Number.isSafeInteger(expiresAt) || expiresAt < Math.floor(Date.now() / 1000) || !signature) return false
-  const expected = signSession(expiresAt).split('.')[1]
-  const actualBuffer = Buffer.from(signature)
-  const expectedBuffer = Buffer.from(expected)
-  return actualBuffer.length === expectedBuffer.length && timingSafeEqual(actualBuffer, expectedBuffer)
-}
-
-function constantTimePasswordMatch(candidate: string): boolean {
-  const left = Buffer.from(candidate)
-  const right = Buffer.from(adminPassword)
-  const size = Math.max(left.length, right.length, 1)
-  const paddedLeft = Buffer.alloc(size)
-  const paddedRight = Buffer.alloc(size)
-  left.copy(paddedLeft)
-  right.copy(paddedRight)
-  return timingSafeEqual(paddedLeft, paddedRight) && left.length === right.length
-}
-
-async function readJson(request: IncomingMessage): Promise<Record<string, unknown> | null> {
-  const chunks: Buffer[] = []
-  let size = 0
-  for await (const chunk of request) {
-    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
-    size += buffer.length
-    if (size > 16 * 1024) throw new Error('请求体过大')
-    chunks.push(buffer)
-  }
-  try {
-    const value = JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown
-    return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null
-  } catch {
-    return null
-  }
 }
 
 function json(response: ServerResponse, status: number, payload: unknown, headers: Record<string, string> = {}): void {
@@ -139,7 +93,7 @@ function sendStatic(response: ServerResponse, pathname: string): void {
 async function main(): Promise<void> {
   // A second SQLite connection lets the standalone LLM adapter resolve the
   // same server-side backend settings used by the existing settings UI.
-  const configStorage = await PaipiangeDatabase.open({ dataRoot })
+  const configStorage = await PaipiangeDatabase.open({ dataRoot, backupKey })
   const settings = new SettingsRepository(configStorage.db)
   const llm: LlmService = new OpenAiLlmService(() => settings.listBackendsWithSecrets())
   const routes = new Map<string, StandaloneRoute>()
@@ -156,7 +110,7 @@ async function main(): Promise<void> {
     },
     connection: {
       requestRejection(request: IncomingMessage) {
-        return validSession(request) ? undefined : { status: 401 }
+        return validSession(request.headers.cookie, sessionSecret) ? undefined : { status: 401 }
       },
     },
     llm,
@@ -170,6 +124,7 @@ async function main(): Promise<void> {
   try {
     await apply(context as unknown as Parameters<typeof apply>[0], {
       dataRoot,
+      backupKey,
       requestRestart: () => restartProcess?.(),
       beforeRestoreReplace: () => configStorage.close(),
     })
@@ -179,46 +134,13 @@ async function main(): Promise<void> {
       response.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
       response.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
       const url = new URL(request.url ?? '/', `http://${request.headers.host ?? 'localhost'}`)
-      if (url.pathname === '/healthz' && request.method === 'GET') {
-        json(response, 200, { ok: true })
-        return
-      }
-      if (url.pathname === '/api/paipiange.auth.login' && request.method === 'POST') {
-        const address = request.socket.remoteAddress ?? 'unknown'
-        const now = Date.now()
-        const attempts = loginAttempts.get(address)
-        if (loginAttempts.size > 10_000) {
-          for (const [key, value] of loginAttempts) if (value.resetAt <= now) loginAttempts.delete(key)
-        }
-        if (attempts && attempts.resetAt > now && attempts.count >= 10) {
-          json(response, 429, { error: '登录尝试过多，请稍后再试。' }, { 'Retry-After': String(Math.ceil((attempts.resetAt - now) / 1000)) })
-          return
-        }
-        const body = await readJson(request).catch(() => null)
-        const candidate = typeof body?.password === 'string' ? body.password : ''
-        if (!constantTimePasswordMatch(candidate)) {
-          const current = attempts && attempts.resetAt > now ? attempts : { count: 0, resetAt: now + 60_000 }
-          loginAttempts.set(address, { count: current.count + 1, resetAt: current.resetAt })
-          json(response, 401, { error: '管理员密码不正确' })
-          return
-        }
-        loginAttempts.delete(address)
-        const expiresAt = Math.floor(Date.now() / 1000) + sessionLifetimeSeconds
-        const secure = process.env.PAIPIANGE_COOKIE_SECURE === 'true' ? '; Secure' : ''
-        json(response, 200, { ok: true }, {
-          'Set-Cookie': `${sessionCookie}=${signSession(expiresAt)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${sessionLifetimeSeconds}${secure}`,
-        })
-        return
-      }
-      if (url.pathname === '/api/paipiange.auth.me' && request.method === 'GET') {
-        json(response, 200, { authenticated: validSession(request) })
-        return
-      }
-      if (url.pathname === '/api/paipiange.auth.logout' && request.method === 'POST') {
-        const secure = process.env.PAIPIANGE_COOKIE_SECURE === 'true' ? '; Secure' : ''
-        json(response, 200, { ok: true }, { 'Set-Cookie': `${sessionCookie}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secure}` })
-        return
-      }
+      const handledPublicRoute = await handlePublicRoute(request, response, url.pathname, {
+        adminPassword,
+        sessionSecret,
+        cookieSecure: process.env.PAIPIANGE_COOKIE_SECURE === 'true',
+        loginRateLimiter,
+      })
+      if (handledPublicRoute) return
 
       if (url.pathname.startsWith('/api/')) {
         const route = routes.get(url.pathname)

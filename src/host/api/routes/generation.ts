@@ -304,8 +304,6 @@ export function registerGenerationRoutes(deps: ApiDeps, register: RegisterRoute)
   register('/api/paipiange.textgen.enqueue', ['POST'], async (request) => {
       const body = await request.json().catch(() => null) as (TextGenRequest & {
         backendId?: string
-        baseUrl?: string
-        apiKey?: string
         origin?: unknown
         clientRequestId?: string
         sourceCreationId?: string
@@ -314,7 +312,10 @@ export function registerGenerationRoutes(deps: ApiDeps, register: RegisterRoute)
       }) | null
       if (!body?.topic?.trim()) return error('缺少 topic')
       if (isStorybookRequest(body)) return error('童话书生成必须使用专属接口', 409)
-      if (body.baseUrl?.trim() && !body.backendId) return error('后台队列不保存临时 API 凭证，请先把文字后端保存到设置中心')
+      const legacyCredentials = body as typeof body & { baseUrl?: string; apiKey?: string }
+      if (legacyCredentials.baseUrl?.trim() || legacyCredentials.apiKey?.trim()) {
+        return error('后台队列不接收临时 API 凭证，请先把文字后端保存到设置中心')
+      }
       const defaults = settings.getTextGenConfig()
       const backend = body.backendId ? settings.getBackend(body.backendId) : null
       // 参考图（data URL）转成 asset 保存，避免把巨大的 base64 塞进 task input。

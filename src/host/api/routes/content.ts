@@ -146,11 +146,13 @@ export function registerContentRoutes(deps: ApiDeps, register: RegisterRoute) {
         platform?: string
         provider?: string
         model?: string
-        baseUrl?: string
-        apiKey?: string
         backendId?: string
       } | null
       if (!body) return error('请求体无效')
+      const legacyCredentials = body as typeof body & { baseUrl?: string; apiKey?: string }
+      if (legacyCredentials.baseUrl?.trim() || legacyCredentials.apiKey?.trim()) {
+        return error('请先在「设置中心 → 后端管理」保存文字后，再进行分镜拆页')
+      }
       const pageCount = Math.min(Math.max(Math.floor(body.pageCount ?? 4), 1), 12)
       const input = {
         sourceText: body.sourceText ?? '',
@@ -163,8 +165,8 @@ export function registerContentRoutes(deps: ApiDeps, register: RegisterRoute) {
       const { generateTextWithPromptDirect } = await import('../../textgen/textGenService')
 
       // Resolve backend config (secrets) when a saved text backend is referenced.
-      let directBaseUrl = body.baseUrl?.trim().replace(/\/+$/, '') || ''
-      let directApiKey = body.apiKey?.trim() ?? ''
+      let directBaseUrl = ''
+      let directApiKey = ''
       let directModel = body.model?.trim() ?? ''
       if (body.backendId) {
         const backend = settings.listBackendsWithSecrets().find((b) => b.id === body.backendId)

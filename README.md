@@ -12,7 +12,7 @@ cd baotuo-gongzuotai
 cp .env.example .env
 ```
 
-编辑 `.env`，设置至少 12 位的 `PAIPIANGE_ADMIN_PASSWORD` 和至少 32 位随机的 `PAIPIANGE_SESSION_SECRET`。首次推送后，等待 GitHub Actions 发布镜像，然后拉取并启动：
+编辑 `.env`，设置至少 12 位的 `PAIPIANGE_ADMIN_PASSWORD`、至少 32 位随机的 `PAIPIANGE_SESSION_SECRET`，并用 `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"` 生成 `PAIPIANGE_BACKUP_KEY`。备份密钥必须单独安全保存；丢失后加密备份无法恢复。首次推送后，等待 GitHub Actions 发布镜像，然后拉取并启动：
 
 ```bash
 docker compose pull
@@ -47,7 +47,7 @@ pnpm test
 pnpm build
 ```
 
-直接启动服务需先设置 `PAIPIANGE_ADMIN_PASSWORD`、`PAIPIANGE_SESSION_SECRET`，然后运行 `pnpm start`。生产容器还包含 Chromium、FFmpeg 与 Linux 版 SQLite 原生模块。
+直接启动服务需设置 `PAIPIANGE_ADMIN_PASSWORD`、`PAIPIANGE_SESSION_SECRET`、`PAIPIANGE_BACKUP_KEY`，然后运行 `pnpm start`。生产容器还包含 Chromium、FFmpeg 与 Linux 版 SQLite 原生模块。
 
 ## 架构
 
@@ -61,7 +61,7 @@ pnpm build
 
 ## 隐私与安全
 
-禁止提交 API Key、Access Token、Cookie、个人信息、创作内容、数据库、上传素材和备份。仅将脱敏示例配置纳入仓库；提交前检查暂存区和待提交文件。详见 [AGENTS.md](./AGENTS.md) 与 [SECURITY.md](./SECURITY.md)。
+新生成的 SQLite 快照使用 AES-256-GCM 加密；旧 `.sqlite` 快照仍可恢复但未加密。恢复加密快照需要创建该快照时的 `PAIPIANGE_BACKUP_KEY`，修改密钥不会自动重加密旧快照。禁止提交 API Key、Access Token、Cookie、个人信息、创作内容、数据库、上传素材和备份。仅将脱敏示例配置纳入仓库；提交前检查暂存区和待提交文件。详见 [AGENTS.md](./AGENTS.md) 与 [SECURITY.md](./SECURITY.md)。
 
 ## 许可证
 

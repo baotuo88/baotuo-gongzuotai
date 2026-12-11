@@ -61,6 +61,7 @@ jobs:
             -p 127.0.0.1:18080:8080 \
             -e PAIPIANGE_ADMIN_PASSWORD=ci-test-password-only \
             -e PAIPIANGE_SESSION_SECRET=ci-test-session-secret-with-more-than-32-chars \
+            -e PAIPIANGE_BACKUP_KEY=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
             paipiange-web:ci
           trap 'docker rm -f paipiange-ci-smoke >/dev/null 2>&1 || true' EXIT
 
@@ -85,6 +86,20 @@ jobs:
           curl --fail --silent --show-error \
             -b /tmp/paipiange-ci-cookies.txt \
             http://127.0.0.1:18080/api/paipiange.health >/dev/null
+
+          backup_name=$(curl --fail --silent --show-error \
+            -b /tmp/paipiange-ci-cookies.txt \
+            -X POST http://127.0.0.1:18080/api/paipiange.backup | jq -r '.backup.filename')
+          case "$backup_name" in
+            *.sqlite.enc) ;;
+            *) echo "Expected encrypted backup, got: $backup_name"; exit 1 ;;
+          esac
+          curl --fail --silent --show-error \
+            -b /tmp/paipiange-ci-cookies.txt \
+            --get --data-urlencode "filename=$backup_name" \
+            http://127.0.0.1:18080/api/paipiange.backup.download \
+            -o /tmp/paipiange-ci-backup.sqlite.enc
+          test "$(head -c 8 /tmp/paipiange-ci-backup.sqlite.enc)" = "PAIPBK01"
 
       - name: Dry-run pack
         run: npm pack --dry-run

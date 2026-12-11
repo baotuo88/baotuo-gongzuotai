@@ -20,8 +20,6 @@ export async function generateTextStream(
     requirement?: string
     platform?: string
     images?: string[]
-    baseUrl?: string
-    apiKey?: string
     backendId?: string
     origin?: GenerationOrigin
     clientRequestId?: string

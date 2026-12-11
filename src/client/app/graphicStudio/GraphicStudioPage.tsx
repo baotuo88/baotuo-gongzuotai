@@ -302,8 +302,6 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
         backendId: textBackend?.id,
         provider: textBackend?.text?.provider,
         model: textModelId || textBackend?.text?.model,
-        baseUrl: textBackend?.text?.baseUrl,
-        apiKey: textBackend?.text?.apiKey,
       })
       setSessionId(crypto.randomUUID())
       setStoryboard(result)

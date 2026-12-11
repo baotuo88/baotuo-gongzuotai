@@ -45,6 +45,8 @@ export const inject = ['webServer', 'connection', 'llm']
 export interface Config {
   /** Base data directory. The plugin creates a private `paipiange` folder inside it. */
   dataRoot?: string
+  /** Independent 32-byte AES-256 key for encrypted snapshots. */
+  backupKey?: Buffer
   /** Absolute path to a PowerShell script that restarts the dsh desktop app. */
   restartScript?: string
   /** Request a managed process restart after a backup restore. */
@@ -88,7 +90,7 @@ export async function apply(ctx: HostContext, config: Config = {}) {
     throw new Error('paipiange: Harness webServer 服务不可用，无法注册 Host API 路由')
   }
 
-  const storage = await PaipiangeDatabase.open({ dataRoot: config.dataRoot })
+  const storage = await PaipiangeDatabase.open({ dataRoot: config.dataRoot, backupKey: config.backupKey })
 
   const creations = new CreationRepository(storage.db)
   const settings = new SettingsRepository(storage.db)
@@ -317,7 +319,7 @@ export async function apply(ctx: HostContext, config: Config = {}) {
           }
           try {
             const files = readdirSync(storage.paths.backups)
-              .filter((name) => name.endsWith('.sqlite'))
+              .filter((name) => name.endsWith('.sqlite') || name.endsWith('.sqlite.enc'))
               .map((name) => {
                 const full = join(storage.paths.backups, name)
                 const stat = statSync(full)
@@ -348,7 +350,7 @@ export async function apply(ctx: HostContext, config: Config = {}) {
           const request = await toWebRequest(req)
           const filename = new URL(request.url).searchParams.get('filename') ?? ''
           // Guard against path traversal; only a bare basename is allowed.
-          if (!filename || filename.includes('/') || filename.includes('\\') || !filename.endsWith('.sqlite')) {
+          if (!filename || filename.includes('/') || filename.includes('\\') || !(filename.endsWith('.sqlite') || filename.endsWith('.sqlite.enc'))) {
             await sendWebResponse(res, Response.json({ error: '无效的文件名' }, { status: 400 }))
             return
           }
@@ -542,6 +544,12 @@ export async function apply(ctx: HostContext, config: Config = {}) {
               return
             }
 
+            if (body.baseUrl?.trim() || body.apiKey?.trim()) {
+              send('error', { message: '请先在「设置中心 → 后端管理」保存文字后端，再开始生成' })
+              send('done', '')
+              return
+            }
+
             // Record this generation attempt (success or failure) for later review.
             task = tasks.start({
               kind: 'text',
@@ -562,8 +570,8 @@ export async function apply(ctx: HostContext, config: Config = {}) {
 
             // Resolve the full backend config (with secrets) when the client
             // references a saved text backend by id. This keeps apiKey host-side.
-            let directBaseUrl = body.baseUrl?.trim().replace(/\/+$/, '') || ''
-            let directApiKey = body.apiKey?.trim() ?? ''
+            let directBaseUrl = ''
+            let directApiKey = ''
             let directModel = body.model?.trim() ?? ''
             if (body.backendId) {
               const backend = settings.listBackendsWithSecrets().find((b) => b.id === body.backendId)
@@ -970,7 +978,7 @@ async function runAutomaticBackup(storage: PaipiangeDatabase, settings: Settings
   settings.setBackupPolicy({ lastRunAt: new Date().toISOString() })
 
   const automatic = readdirSync(storage.paths.backups)
-    .filter((filename) => filename.startsWith('paipiange-auto-') && filename.endsWith('.sqlite'))
+    .filter((filename) => filename.startsWith('paipiange-auto-') && (filename.endsWith('.sqlite') || filename.endsWith('.sqlite.enc')))
     .map((filename) => ({ filename, mtime: statSync(join(storage.paths.backups, filename)).mtimeMs }))
     .sort((a, b) => b.mtime - a.mtime)
   for (const stale of automatic.slice(policy.retention)) {

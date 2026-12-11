@@ -1,5 +1,5 @@
 import { CheckCircle, CloudArrowUp, X } from '@phosphor-icons/react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { inspirations, quickActions, type PageId, type StudioId } from './data'
 import {
   loadCreations,
@@ -13,11 +13,7 @@ import {
 } from './workspaceStore'
 import { Sidebar, Topbar } from './chrome'
 import { HomePage } from './HomePage'
-import { StudioPage } from './StudioPage'
-import { CreateHub, WorkspacePage } from './WorkspacePage'
-import { GraphicStudioPage } from './graphicStudio/GraphicStudioPage'
-import { StorybookPage, type StorybookTarget } from './storybook/StorybookPage'
-import { ComicStudioPage } from './comicStudio/ComicStudioPage'
+import type { StorybookTarget } from './storybook/StorybookPage'
 import { ErrorBoundary } from './ErrorBoundary'
 import type { TaskRecord } from './hostClient'
 import type { ToastState } from './primitives'
@@ -26,6 +22,13 @@ import { assetUrl, getHomeCarousel, listTemplates, type TemplateRecord } from '.
 import { HERO_BG } from './heroBackground'
 import { DEFAULT_REMOTE_CAROUSEL } from './defaultCarousel'
 import type { PromptPreset } from './promptLibrary/catalog'
+
+const StudioPage = lazy(() => import('./StudioPage').then((module) => ({ default: module.StudioPage })))
+const CreateHub = lazy(() => import('./WorkspacePage').then((module) => ({ default: module.CreateHub })))
+const WorkspacePage = lazy(() => import('./WorkspacePage').then((module) => ({ default: module.WorkspacePage })))
+const GraphicStudioPage = lazy(() => import('./graphicStudio/GraphicStudioPage').then((module) => ({ default: module.GraphicStudioPage })))
+const StorybookPage = lazy(() => import('./storybook/StorybookPage').then((module) => ({ default: module.StorybookPage })))
+const ComicStudioPage = lazy(() => import('./comicStudio/ComicStudioPage').then((module) => ({ default: module.ComicStudioPage })))
 
 export function PaipiangeRoot() {
   const [activePage, setActivePage] = useState<PageId>('home')
@@ -379,6 +382,7 @@ export function PaipiangeRoot() {
         )}
         <main id="pa-main-content" className="pa-content" ref={mainRef} tabIndex={-1}>
           <ErrorBoundary resetKey={`${activePage}:${studio ?? ''}`}>
+            <Suspense fallback={<div className="pa-page" role="status" aria-live="polite">正在加载工作台…</div>}>
             {activePage === 'home' && !studio && <HomePage inspirationIndex={inspirationIndex} activeCategory={activeCategory} creations={creations} carouselImages={carouselImages} carouselIntervalMs={carouselIntervalMs} homeTemplates={homeTemplates} onCategory={setActiveCategory} onShuffle={shuffleInspiration} onOpenStudio={openStudio} onOpenCreation={openCreation} onNavigate={navigate} onToast={showToast} />}
             {activePage === 'create' && !studio && <CreateHub onOpenStudio={openStudio} />}
             {studio === 'graphic' && <GraphicStudioPage onBack={() => { setStudio(null); setSelectedCreation(null); setStudioResumeTask(null) }} onToast={showToast} onOpenSettings={() => navigate('settings')} />}
@@ -386,6 +390,7 @@ export function PaipiangeRoot() {
             {studio === 'comic' && <ComicStudioPage targetProjectId={comicTargetProjectId} onOpenSettings={() => navigate('settings')} onToast={showToast} />}
             {studio && studio !== 'graphic' && studio !== 'storybook' && studio !== 'comic' && <StudioPage studio={studio} initialCreation={selectedCreation} resumeTask={studioResumeTask} initialPrompt={studioInitialPrompt ?? undefined} onResumeConsumed={() => setStudioResumeTask(null)} onBack={() => { setStudio(null); setSelectedCreation(null); setStudioResumeTask(null); setStudioInitialPrompt(null) }} onSave={saveCreation} onToast={showToast} onOpenSettings={() => navigate('settings')} />}
             {activePage !== 'home' && activePage !== 'create' && activePage !== 'storybook' && activePage !== 'comic' && !studio && <WorkspacePage page={activePage} creations={creations} storageSource={storageSource} onNavigate={navigate} onOpenStudio={openStudio} onOpenCreation={openCreation} onStatus={setCreationStatus} onDelete={deleteCreation} onToast={showToast} onRefresh={refreshCreations} theme={theme} onThemeChange={changeTheme} onResumeTask={resumeTask} templateResumeTask={templateResumeTask} onTemplateResumeConsumed={() => setTemplateResumeTask(null)} onTemplatesChanged={setHomeTemplates} onUsePrompt={usePrompt} />}
+            </Suspense>
           </ErrorBoundary>
         </main>
       </div>
