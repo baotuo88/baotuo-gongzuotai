@@ -7947,6 +7947,187 @@
   }
 }
 
+/* ===== 视觉收口：统一层级、密度与交互反馈 ===== */
+.pa-root {
+  --pa-shadow-soft: 0 8px 28px rgba(8, 5, 3, 0.18);
+  --pa-shadow-card: 0 14px 36px rgba(8, 5, 3, 0.22);
+  background:
+    radial-gradient(circle at 12% 0%, color-mix(in srgb, var(--pa-accent) 9%, transparent), transparent 28%),
+    radial-gradient(circle at 92% 88%, color-mix(in srgb, var(--pa-accent) 7%, transparent), transparent 30%),
+    linear-gradient(140deg, var(--pa-surface-root-soft) 0%, var(--pa-surface-root) 100%);
+}
+
+.pa-root .pa-sidebar {
+  flex-basis: 228px;
+  padding: 18px 15px 14px;
+  box-shadow: var(--pa-shadow-card);
+}
+
+.pa-root .pa-brand {
+  min-height: 54px;
+  margin-bottom: 20px;
+}
+
+.pa-root .pa-brand__mark {
+  position: relative;
+  font-family: "Songti SC", "STSong", serif;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.pa-root .pa-brand__mark span {
+  line-height: 1;
+}
+
+.pa-root .pa-brand__mark svg {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  opacity: 0.78;
+}
+
+.pa-root .pa-topbar {
+  min-height: 62px;
+  flex-basis: 62px;
+  padding-inline: 15px;
+  box-shadow: var(--pa-shadow-soft);
+}
+
+.pa-root .pa-content {
+  background:
+    radial-gradient(circle at 84% 4%, color-mix(in srgb, var(--pa-accent) 11%, transparent), transparent 25%),
+    linear-gradient(145deg, color-mix(in srgb, var(--pa-surface-panel) 96%, transparent), color-mix(in srgb, var(--pa-surface-ink) 98%, transparent));
+}
+
+.pa-root .pa-home,
+.pa-root .pa-page {
+  max-width: 1440px;
+  padding: 20px;
+}
+
+.pa-root .pa-home__hero-grid {
+  gap: 16px;
+}
+
+.pa-root .pa-hero,
+.pa-root .pa-inspiration-card,
+.pa-root .pa-panel,
+.pa-root .pa-quick-card {
+  box-shadow: var(--pa-shadow-soft);
+}
+
+.pa-root .pa-hero {
+  min-height: 246px;
+}
+
+.pa-root .pa-hero__content {
+  min-height: 246px;
+  padding: 30px 32px;
+}
+
+.pa-root .pa-inspiration-card {
+  min-height: 246px;
+  padding: 20px 21px;
+}
+
+.pa-root .pa-quick-grid,
+.pa-root .pa-create-grid {
+  gap: 14px;
+}
+
+.pa-root .pa-quick-card {
+  min-height: 132px;
+  border-color: color-mix(in srgb, var(--pa-accent-dim) 25%, transparent);
+}
+
+.pa-root .pa-quick-card__body {
+  min-height: 132px;
+  padding: 19px 15px 16px;
+}
+
+.pa-root .pa-quick-card__icon {
+  width: 42px;
+  height: 42px;
+  flex-basis: 42px;
+}
+
+.pa-root .pa-quick-card__copy strong {
+  font-size: 16px;
+}
+
+.pa-root .pa-page-intro {
+  min-height: 126px;
+  margin-bottom: 20px;
+  padding: 24px 26px;
+  box-shadow: var(--pa-shadow-soft);
+}
+
+.pa-root .pa-page-intro h1 {
+  font-size: clamp(26px, 2.4vw, 34px);
+}
+
+.pa-root .pa-panel {
+  border-color: color-mix(in srgb, var(--pa-accent-dim) 20%, transparent);
+}
+
+.pa-root .pa-section-heading {
+  min-height: 36px;
+  margin-bottom: 15px;
+}
+
+.pa-root .pa-section-heading h2 {
+  font-size: 17px;
+}
+
+.pa-root .pa-primary-button,
+.pa-root .pa-secondary-button,
+.pa-root .pa-hero-update-button {
+  min-height: 46px;
+}
+
+.pa-root .pa-primary-button:active:not(:disabled),
+.pa-root .pa-secondary-button:active:not(:disabled),
+.pa-root .pa-quick-card:active,
+.pa-root .pa-nav__item:active {
+  transform: translateY(1px);
+}
+
+.pa-root .pa-subtabs {
+  box-shadow: var(--pa-shadow-soft);
+}
+
+.pa-root .pa-toast {
+  border-color: color-mix(in srgb, var(--pa-accent) 28%, transparent);
+  box-shadow: 0 16px 38px rgba(8, 5, 3, 0.32);
+}
+
+@media (max-width: 1260px) {
+  .pa-root .pa-sidebar {
+    flex-basis: 214px;
+  }
+}
+
+@media (max-width: 680px) {
+  .pa-root .pa-home,
+  .pa-root .pa-page {
+    padding: 14px;
+  }
+
+  .pa-root .pa-page-intro {
+    min-height: 0;
+    padding: 19px 18px;
+  }
+
+  .pa-root .pa-hero__content {
+    padding: 22px;
+  }
+
+  .pa-root .pa-quick-card,
+  .pa-root .pa-quick-card__body {
+    min-height: 124px;
+  }
+}
+
 /* ===== 关于页 GitHub 仓库夸克网盘下载与解锁按钮 ===== */
 .pa-root .pa-about-repos__foot {
   display: flex;

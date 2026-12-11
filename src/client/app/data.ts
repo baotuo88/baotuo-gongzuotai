@@ -214,6 +214,6 @@ export const pageMeta: Record<PageId, { title: string; description: string }> = 
   prompts: { title: '提示词库', description: '浏览精选图片提示词，复制或带入图像工作台' },
   tools: { title: '工具羊毛', description: '免费工具、有趣网站与福利羊毛精选' },
   history: { title: '创作记录', description: '搜索、恢复与继续编辑本地内容' },
-  about: { title: '关于', description: '关于拍片哥AI：站点定位、内容来源与责任声明' },
+  about: { title: '关于', description: '关于宝拓 AI 创作工作台：产品定位、内容来源与责任声明' },
   settings: { title: '设置中心', description: '配置模型、存储、主题与模板' },
 }

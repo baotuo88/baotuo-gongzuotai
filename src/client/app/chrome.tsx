@@ -44,7 +44,7 @@ export function Sidebar({
       {mobileOpen && <button className="pa-sidebar-scrim" type="button" aria-label="关闭菜单" onClick={onCloseMobile} />}
       <aside className="pa-sidebar" data-collapsed={collapsed} data-mobile-open={mobileOpen}>
         <div className="pa-brand">
-          <div className="pa-brand__mark"><FilmSlate aria-hidden="true" size={24} weight="duotone" /></div>
+          <div className="pa-brand__mark"><span aria-hidden="true">宝</span><FilmSlate aria-hidden="true" size={15} weight="duotone" /></div>
           <div className="pa-brand__copy">
             <strong>宝拓创作台</strong>
             <span>让创作更简单</span>

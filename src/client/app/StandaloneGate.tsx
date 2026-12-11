@@ -66,7 +66,7 @@ export function StandaloneGate() {
   return (
     <main className="pa-root pa-auth-shell" data-theme="amber">
       <section className="pa-auth-card" aria-labelledby="pa-auth-title">
-        <div className="pa-auth-mark" aria-hidden="true">拍</div>
+        <div className="pa-auth-mark" aria-hidden="true">宝</div>
         <p className="pa-auth-eyebrow">PAIPIANGE · SELF-HOSTED</p>
         <h1 id="pa-auth-title">宝拓创作台</h1>
         <p className="pa-auth-description">请输入部署时设置的管理员密码，进入你的本地创作空间。</p>
