@@ -634,6 +634,16 @@ const migrations: Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_comic_characters_updated ON comic_characters(deleted_at, updated_at DESC);
     `,
   },
+  {
+    version: 14,
+    name: 'graphic-article-workflow',
+    apply: (db) => {
+      const columns = db.pragma('table_info(graphic_sessions)') as Array<{ name: string }>
+      if (!columns.some((column) => column.name === 'article_workflow_json')) {
+        db.exec("ALTER TABLE graphic_sessions ADD COLUMN article_workflow_json TEXT NOT NULL DEFAULT '{}'")
+      }
+    },
+  },
 ]
 
 export const latestSchemaVersion = migrations.at(-1)?.version ?? 0

@@ -2,6 +2,8 @@ import { ArrowSquareOut, GithubLogo, Globe, MagnifyingGlass, WarningCircle, X } 
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { renderMarkdown } from '../markdown'
 import { EmptyState, PageIntro, type ToastState } from '../primitives'
+import { createDatasetLoader } from '../datasetLoader'
+import { useDataset } from '../useDataset'
 import {
   TAB_LABELS,
   categoryOptions,
@@ -16,20 +18,18 @@ import {
   type RawWelfareItem,
   type ToolTab,
 } from './catalog'
-import softwareData from './datasets/software.data'
-import websitesData from './datasets/websites.data'
-import welfareData from './datasets/welfare.data'
 import manifestRaw from './datasets/manifest.json'
 
 const manifest = manifestRaw as unknown as DatasetManifest
 
-const DATASETS: Record<ToolTab, RawToolWelfareItem[]> = {
-  software: softwareData,
-  websites: websitesData,
-  welfare: welfareData,
-}
-
 const TAB_ORDER: ToolTab[] = ['software', 'websites', 'welfare']
+
+const datasetLoader = createDatasetLoader<ToolTab, RawToolWelfareItem[]>({
+  software: async () => (await import('./datasets/software.data')).default,
+  websites: async () => (await import('./datasets/websites.data')).default,
+  welfare: async () => (await import('./datasets/welfare.data')).default,
+})
+const EMPTY_DATASET: RawToolWelfareItem[] = []
 
 const SEARCH_PLACEHOLDERS: Record<ToolTab, string> = {
   software: '搜索工具名称、描述或标签',
@@ -247,25 +247,25 @@ export function ToolWelfarePage({ onToast }: {
   onToast: (message: string, tone?: ToastState['tone']) => void
 }) {
   const [tab, setTab] = useState<ToolTab>('software')
+  const dataset = useDataset(datasetLoader, tab)
   const [category, setCategory] = useState('')
   const [query, setQuery] = useState('')
   const [visible, setVisible] = useState(PAGE_SIZE)
   const [selected, setSelected] = useState<Selection | null>(null)
 
-  const counts = useMemo(() => {
-    const result = { software: 0, websites: 0, welfare: 0 }
-    for (const key of TAB_ORDER) result[key] = DATASETS[key].length
-    return result
-  }, [])
+  const counts = manifest.datasets
 
-  const categories = useMemo(() => categoryOptions(DATASETS[tab]), [tab])
+  const currentDataset = dataset.status === 'ready' ? dataset.data : EMPTY_DATASET
+  const isLoading = dataset.status === 'loading' || dataset.status === 'idle'
+  const loadFailed = dataset.status === 'error'
+  const categories = useMemo(() => categoryOptions(currentDataset), [currentDataset])
   const filtered = useMemo(
-    () => filterItems(DATASETS[tab], query).filter((item) => {
+    () => filterItems(currentDataset, query).filter((item) => {
       if (!category) return true
       const label = (item as RawWebsiteItem | RawWelfareItem).categoryLabel
       return label === category
     }),
-    [tab, query, category],
+    [currentDataset, query, category],
   )
 
   useEffect(() => {
@@ -311,10 +311,10 @@ export function ToolWelfarePage({ onToast }: {
     <div className="pa-page">
       <PageIntro
         title="工具羊毛"
-        description={`免费工具、有趣网站与福利羊毛精选。数据同步自 ${syncLabel} · ${syncDate} · 软件 ${counts.software} 条 / 网站 ${counts.websites} 条 / 福利 ${counts.welfare} 条。`}
+        description={`免费工具、有趣网站与福利羊毛精选。数据同步自 ${syncLabel} · ${syncDate} · 软件 ${counts.software.count} 条 / 网站 ${counts.websites.count} 条 / 福利 ${counts.welfare.count} 条。`}
       />
 
-      <section className="pa-panel pa-toolwelfare-panel">
+      <section className="pa-panel pa-toolwelfare-panel" aria-busy={isLoading}>
         <div className="pa-toolwelfare-toolbar">
           <div className="pa-toolwelfare-tabs" role="tablist" aria-label="工具羊毛分类切换">
             {TAB_ORDER.map((key) => (
@@ -328,7 +328,7 @@ export function ToolWelfarePage({ onToast }: {
                 onClick={() => { setTab(key); setCategory('') }}
               >
                 {TAB_LABELS[key]}
-                <span>{counts[key]}</span>
+                <span>{counts[key].count}</span>
               </button>
             ))}
           </div>
@@ -361,9 +361,15 @@ export function ToolWelfarePage({ onToast }: {
           </div>
         )}
 
-        <p className="pa-toolwelfare-count" role="status" aria-live="polite">共 {filtered.length} 条结果</p>
+        <p className="pa-toolwelfare-count" role="status" aria-live="polite">
+          {isLoading ? `正在加载${TAB_LABELS[tab]}…` : loadFailed ? `${TAB_LABELS[tab]}加载失败` : `共 ${filtered.length} 条结果`}
+        </p>
 
-        {filtered.length === 0 ? (
+        {isLoading ? (
+          <div className="pa-empty-state">正在载入数据，请稍候…</div>
+        ) : loadFailed ? (
+          <EmptyState title="数据暂时无法载入" description="请检查网络或稍后重试。其他分类仍可正常浏览。" action="重试加载" onAction={() => void datasetLoader.load(tab)} />
+        ) : filtered.length === 0 ? (
           <EmptyState title="没有匹配的内容" description="换个关键词或分类试试" action="清空筛选" onAction={() => { setQuery(''); setCategory('') }} />
         ) : (
           <>

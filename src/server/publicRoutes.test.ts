@@ -1,6 +1,7 @@
 import { createServer } from 'node:http'
 import { afterEach, describe, expect, it } from 'vitest'
 import { LoginRateLimiter } from './auth'
+import { dispatchStandaloneApiRoute } from './apiDispatcher'
 import { handlePublicRoute } from './publicRoutes'
 
 const adminPassword = 'test-admin-password-long-enough'
@@ -14,12 +15,20 @@ async function startServer(options: { secure?: boolean; limiter?: LoginRateLimit
     cookieSecure: options.secure ?? false,
     loginRateLimiter: options.limiter ?? new LoginRateLimiter(),
   }
+  const routes = new Map([[
+    '/api/paipiange.settings',
+    {
+      handler(_request: import('node:http').IncomingMessage, response: import('node:http').ServerResponse) {
+        response.writeHead(200, { 'Content-Type': 'application/json' })
+        response.end(JSON.stringify({ secretProjection: 'only-for-authenticated-admin' }))
+      },
+    },
+  ]])
   const server = createServer(async (request, response) => {
     const path = new URL(request.url ?? '/', 'http://localhost').pathname
     const handled = await handlePublicRoute(request, response, path, config)
     if (!handled) {
-      response.writeHead(401, { 'Content-Type': 'application/json' })
-      response.end(JSON.stringify({ error: '未授权' }))
+      await dispatchStandaloneApiRoute(request, response, path, routes, sessionSecret)
     }
   })
   servers.push(server)
@@ -51,6 +60,14 @@ describe('standalone public HTTP routes', () => {
 
     const session = await fetch(`${base}/api/paipiange.auth.me`, { headers: { Cookie: cookie.split(';')[0] } })
     expect(await session.json()).toEqual({ authenticated: true })
+
+    const protectedWithoutCookie = await fetch(`${base}/api/paipiange.settings`)
+    expect(protectedWithoutCookie.status).toBe(401)
+    expect(await protectedWithoutCookie.json()).toEqual({ error: '未授权' })
+
+    const protectedWithCookie = await fetch(`${base}/api/paipiange.settings`, { headers: { Cookie: cookie.split(';')[0] } })
+    expect(protectedWithCookie.status).toBe(200)
+    expect(await protectedWithCookie.json()).toEqual({ secretProjection: 'only-for-authenticated-admin' })
   })
 
   it('rejects incorrect credentials and throttles repeated attempts', async () => {
@@ -71,6 +88,7 @@ describe('standalone public HTTP routes', () => {
     const base = await startServer()
     expect((await fetch(`${base}/healthz`)).status).toBe(200)
     expect((await fetch(`${base}/api/paipiange.health`)).status).toBe(401)
+    expect((await fetch(`${base}/api/paipiange.settings`)).status).toBe(401)
   })
 
   it('clears the session cookie on logout', async () => {

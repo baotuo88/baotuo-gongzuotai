@@ -29,6 +29,7 @@ export interface GraphicSessionRecord {
   pagesJson: string
   /** Run id linking image tasks to this breakdown session. */
   sessionId: string
+  articleWorkflowJson: string
   updatedAt: string
 }
 
@@ -44,6 +45,7 @@ interface GraphicSessionRow {
   storyboard_json: string | null
   pages_json: string
   session_id: string
+  article_workflow_json: string
   updated_at: string
 }
 
@@ -55,15 +57,15 @@ export class GraphicSessionRepository {
     return row ? mapRow(row) : null
   }
 
-  save(record: Omit<GraphicSessionRecord, 'updatedAt'>): void {
+  save(record: Omit<GraphicSessionRecord, 'updatedAt' | 'articleWorkflowJson'> & Partial<Pick<GraphicSessionRecord, 'articleWorkflowJson'>>): void {
     const now = new Date().toISOString()
     this.db.prepare(`
       INSERT INTO graphic_sessions (
         id, source_text, topic, page_count, text_pick, image_pick,
-        storyboard_json, pages_json, session_id, updated_at
+        storyboard_json, pages_json, session_id, article_workflow_json, updated_at
       ) VALUES (
         @id, @sourceText, @topic, @pageCount, @textPick, @imagePick,
-        @storyboardJson, @pagesJson, @sessionId, @updatedAt
+        @storyboardJson, @pagesJson, @sessionId, @articleWorkflowJson, @updatedAt
       )
       ON CONFLICT(id) DO UPDATE SET
         source_text = @sourceText,
@@ -74,6 +76,7 @@ export class GraphicSessionRepository {
         storyboard_json = @storyboardJson,
         pages_json = @pagesJson,
         session_id = @sessionId,
+        article_workflow_json = @articleWorkflowJson,
         updated_at = @updatedAt
     `).run({
       id: ROW_ID,
@@ -85,6 +88,7 @@ export class GraphicSessionRepository {
       storyboardJson: record.storyboardJson,
       pagesJson: record.pagesJson,
       sessionId: record.sessionId,
+      articleWorkflowJson: record.articleWorkflowJson ?? '{}',
       updatedAt: now,
     })
   }
@@ -104,6 +108,7 @@ function mapRow(row: GraphicSessionRow): GraphicSessionRecord {
     storyboardJson: row.storyboard_json,
     pagesJson: row.pages_json,
     sessionId: row.session_id,
+    articleWorkflowJson: row.article_workflow_json ?? '{}',
     updatedAt: row.updated_at,
   }
 }

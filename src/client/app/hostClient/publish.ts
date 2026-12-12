@@ -1,5 +1,5 @@
 import { apiFetch, BASE, HostError } from './client'
-import type { WechatAccountSummary, WechatChannelSummary, WechatDraftInput, WechatDraftResult, WechatStickerInput } from './types'
+import type { WechatAccountSummary, WechatArticleDraftInput, WechatChannelSummary, WechatDraftInput, WechatDraftResult, WechatStickerInput } from './types'
 
 export async function getWechatChannelConfig(): Promise<WechatChannelSummary> {
   const response = await apiFetch<{ config: WechatChannelSummary }>('.wechat.config')
@@ -50,6 +50,14 @@ export async function removeWechatAccount(id: string): Promise<{ accounts: Wecha
 
 export async function createWechatDraft(input: WechatDraftInput): Promise<WechatDraftResult> {
   const response = await apiFetch<{ result: WechatDraftResult }>('.wechat.draft', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+  return response.result
+}
+
+export async function createWechatArticleDraft(input: WechatArticleDraftInput): Promise<WechatDraftResult> {
+  const response = await apiFetch<{ result: WechatDraftResult }>('.wechat.article-draft', {
     method: 'POST',
     body: JSON.stringify(input),
   })

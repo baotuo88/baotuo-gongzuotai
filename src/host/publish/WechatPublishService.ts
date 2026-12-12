@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+
 export interface WechatChannelConfig {
   appId: string
   appSecret: string
@@ -15,6 +17,14 @@ export interface CreateWechatDraftInput {
   digest?: string
   footer?: string
   images: WechatDraftImage[]
+  coverDataUrl: string
+}
+
+export interface CreateWechatArticleDraftInput {
+  title: string
+  author?: string
+  digest?: string
+  content: string
   coverDataUrl: string
 }
 
@@ -96,6 +106,17 @@ export function buildWechatComicHtml(input: {
   ].join('')
 }
 
+/** Convert reviewed plain-text long-form copy to safe, WeChat-friendly HTML. */
+export function buildWechatArticleHtml(content: string): string {
+  const blocks = content.replace(/\r\n?/g, '\n').trim().split(/\n{2,}/)
+  const html = blocks.map((block) => {
+    const text = escapeHtml(block.trim()).replace(/\n/g, '<br />')
+    if (!text) return ''
+    return `<p style="margin:0 0 1.2em;font-size:16px;line-height:1.9;color:#333;word-break:break-word;">${text}</p>`
+  }).filter(Boolean).join('')
+  return `<section style="font-family:'PingFang SC','Microsoft YaHei',sans-serif;color:#333;line-height:1.9;word-break:break-word;">${html}</section>`
+}
+
 class WechatApiError extends Error {
   constructor(message: string, readonly code?: number) {
     super(message)
@@ -171,6 +192,39 @@ export class WechatPublishService {
       const mediaId = typeof payload.media_id === 'string' ? payload.media_id : ''
       if (!mediaId) throw new Error('微信草稿接口未返回 media_id')
       return { mediaId, imageCount: imageUrls.length }
+    })
+  }
+
+  /** Create a long-form official-account draft only; publishing remains a manual action in WeChat. */
+  async createArticleDraft(input: CreateWechatArticleDraftInput): Promise<WechatDraftResult> {
+    const title = input.title.trim()
+    const content = input.content.trim()
+    if (!title) throw new Error('公众号文章标题不能为空')
+    if (title.length > 64) throw new Error('公众号文章标题不能超过 64 字')
+    if (!content) throw new Error('公众号文章正文不能为空')
+    if (content.length > 30_000) throw new Error('公众号文章正文不能超过 30000 字')
+    const cover = decodeImageDataUrl(input.coverDataUrl, 2 * 1024 * 1024)
+    if (cover.mimeType !== 'image/jpeg') throw new Error('公众号封面必须转换为 JPEG')
+    return this.withTokenRetry(async (token) => {
+      const thumbMediaId = await this.uploadCover(token, input.coverDataUrl)
+      const response = await this.fetchImpl(`https://api.weixin.qq.com/cgi-bin/draft/add?access_token=${encodeURIComponent(token)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json; charset=utf-8' },
+        body: JSON.stringify({ articles: [{
+          title: title.slice(0, 64),
+          author: input.author?.trim().slice(0, 16) || undefined,
+          digest: input.digest?.trim().slice(0, 120) || undefined,
+          content: buildWechatArticleHtml(content),
+          thumb_media_id: thumbMediaId,
+          need_open_comment: 0,
+          only_fans_can_comment: 0,
+        }] }),
+      })
+      const payload = await parseWechatJson(response)
+      assertWechatOk(payload, response.status)
+      const mediaId = typeof payload.media_id === 'string' ? payload.media_id : ''
+      if (!mediaId) throw new Error('微信草稿接口未返回 media_id')
+      return { mediaId, imageCount: 0 }
     })
   }
 
@@ -381,14 +435,9 @@ export class WechatPublishService {
     return mediaId
   }
 
-  /** 生成 dataUrl 的短哈希（缓存 key，非安全用途，无需 crypto）。 */
+  /** Hash the whole image and scope uploads to the active account. */
   private cacheKey(dataUrl: string): string {
-    let hash = 0
-    const sample = dataUrl.length > 4096 ? dataUrl.slice(0, 4096) : dataUrl
-    for (let i = 0; i < sample.length; i += 1) {
-      hash = ((hash << 5) - hash + sample.charCodeAt(i)) | 0
-    }
-    return `${dataUrl.length}:${(hash >>> 0).toString(36)}`
+    return `${this.requireConfig().appId}:${createHash('sha256').update(dataUrl).digest('hex')}`
   }
 }
 

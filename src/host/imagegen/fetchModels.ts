@@ -31,18 +31,40 @@ export interface FetchModelsResult {
 /** Query an OpenAI-compatible `/models` endpoint. */
 async function fetchOpenAiModels(baseUrl: string, apiKey?: string): Promise<string[]> {
   const base = baseUrl.trim().replace(/\/+$/, '')
-  const response = await fetch(`${base}/models`, {
-    headers: apiKey ? { authorization: `Bearer ${apiKey}` } : {},
-    signal: AbortSignal.timeout(10000),
-  })
-  if (!response.ok) {
-    throw new Error(`模型列表接口返回 HTTP ${response.status}`)
+  let response: Response
+  try {
+    response = await fetch(`${base}/models`, {
+      headers: apiKey ? { authorization: `Bearer ${apiKey}` } : {},
+      signal: AbortSignal.timeout(10000),
+    })
+  } catch (cause) {
+    if (cause instanceof Error && cause.name === 'TimeoutError') {
+      throw new Error('模型列表请求超时（10 秒）。请确认服务在线，并且运行工作台的服务器可以访问该地址。')
+    }
+    throw new Error('无法连接模型服务。请检查 Base URL、网络/防火墙设置；Docker 部署时，容器内的 localhost 指向容器自身。')
   }
-  const json = (await response.json().catch(() => null)) as { data?: Array<{ id?: string }> } | null
-  const ids = (json?.data ?? [])
-    .map((m) => m?.id)
-    .filter((id): id is string => typeof id === 'string' && id.length > 0)
-  return ids
+  if (!response.ok) {
+    const guidance = response.status === 401 || response.status === 403
+      ? '请检查 API Key、账户权限和该服务要求的鉴权方式。'
+      : response.status === 404
+        ? '请确认 Base URL 是否包含正确的 API 前缀（常见为 /v1），以及服务是否支持 GET /models。'
+        : response.status === 429
+          ? '请求频率或账户额度可能已达限制，请稍后重试并检查服务商额度。'
+          : response.status >= 500
+            ? '模型服务暂时异常，请检查服务商状态或稍后重试。'
+            : '请检查服务地址和 OpenAI 兼容接口配置。'
+    throw new Error(`模型列表请求失败（HTTP ${response.status}）。${guidance}`)
+  }
+  const payload: unknown = await response.json().catch(() => null)
+  if (typeof payload !== 'object' || payload === null || !Array.isArray((payload as { data?: unknown }).data)) {
+    throw new Error('服务返回格式不符合 OpenAI 兼容模型列表；预期响应中包含 data 数组。')
+  }
+  const data = (payload as { data: unknown[] }).data
+  return [...new Set(data.flatMap((item) => {
+    if (typeof item !== 'object' || item === null) return []
+    const id = (item as { id?: unknown }).id
+    return typeof id === 'string' && id.trim() ? [id.trim()] : []
+  }))]
 }
 
 export default async function fetchBackendModels(

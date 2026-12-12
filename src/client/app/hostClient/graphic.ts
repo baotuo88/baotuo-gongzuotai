@@ -4,6 +4,15 @@
 
 import { apiFetch } from './client'
 import type { GraphicSession, GraphicSessionPage, StoryboardResult } from './types'
+import { parseArticleWorkflow, type ArticleStyle } from '../../../shared/articleWorkflow'
+
+export async function generateGraphicArticleStage(input: {
+  stage: number; topic: string; sourceText: string; previousDrafts: string[]; backendId: string; model?: string
+  style: ArticleStyle; styleInstruction: string
+}, signal?: AbortSignal): Promise<string> {
+  const data = await apiFetch<{ text: string }>('.graphic.article-stage', { method: 'POST', body: JSON.stringify(input), signal })
+  return data.text
+}
 
 /** 调用文本模型把素材拆成多页图文分镜。 */
 export async function generateStoryboard(input: {
@@ -34,6 +43,7 @@ interface RawGraphicSession {
   storyboardJson: string | null
   pagesJson: string
   sessionId: string
+  articleWorkflowJson?: string
 }
 
 function parseStoryboardJson(raw: string | null): StoryboardResult | null {
@@ -72,6 +82,7 @@ export async function getGraphicSession(): Promise<GraphicSession | null> {
     storyboard: parseStoryboardJson(raw.storyboardJson),
     pages: parsePagesJson(raw.pagesJson),
     sessionId: raw.sessionId,
+    articleWorkflow: parseArticleWorkflow(raw.articleWorkflowJson),
   }
 }
 
@@ -88,6 +99,7 @@ export async function saveGraphicSession(session: GraphicSession): Promise<void>
       storyboardJson: session.storyboard ? JSON.stringify(session.storyboard) : null,
       pagesJson: JSON.stringify(session.pages),
       sessionId: session.sessionId,
+      articleWorkflowJson: JSON.stringify(session.articleWorkflow),
     }),
   })
 }

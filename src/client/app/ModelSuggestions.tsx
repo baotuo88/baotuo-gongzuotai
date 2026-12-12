@@ -8,15 +8,17 @@ export function ModelSuggestions(props: {
   onPickPrimary: (model: string) => void
   onSelectAll: () => void
   loading: boolean
+  feedback?: { ok: boolean; message: string } | null
 }) {
-  const { options, filter, onFilterChange, selected, onToggle, onPickPrimary, onSelectAll, loading } = props
+  const { options, filter, onFilterChange, selected, onToggle, onPickPrimary, onSelectAll, loading, feedback } = props
   if (loading) {
     return <div className="pa-model-suggest__loading">正在拉取模型列表…</div>
   }
-  if (options.length === 0 && selected.length === 0) return null
+  if (options.length === 0 && selected.length === 0 && !feedback) return null
   const allSelected = options.length > 0 && options.every((m) => selected.includes(m))
   return (
     <div className="pa-model-suggest">
+      {feedback && <p className="pa-model-suggest__feedback" data-ok={feedback.ok} role={feedback.ok ? 'status' : 'alert'}>{feedback.message}</p>}
       {selected.length > 0 && (
         <div className="pa-model-suggest__selected">
           <span className="pa-model-suggest__selected-label">已选模型（{selected.length}）：</span>
@@ -42,6 +44,7 @@ export function ModelSuggestions(props: {
             </button>
           </div>
           <ul className="pa-model-suggest__list">
+            {options.length === 0 && <li className="pa-model-suggest__empty">{filter.trim() ? '没有匹配的模型，请修改搜索词。' : '接口没有返回可用模型。'}</li>}
             {options.slice(0, 100).map((model) => {
               const checked = selected.includes(model)
               return (
@@ -54,7 +57,6 @@ export function ModelSuggestions(props: {
                 </li>
               )
             })}
-            {options.length === 0 && <li className="pa-model-suggest__empty">无匹配模型</li>}
           </ul>
         </>
       )}

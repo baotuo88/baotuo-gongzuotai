@@ -135,6 +135,48 @@ export function registerPublishRoutes(deps: ApiDeps, register: RegisterRoute) {
     }
   })
 
+  register('/api/paipiange.wechat.article-draft', ['POST'], async (request) => {
+    const body = await request.json().catch(() => null) as {
+      title?: unknown; author?: unknown; digest?: unknown; content?: unknown; coverDataUrl?: unknown
+    } | null
+    if (!body || typeof body.title !== 'string' || typeof body.content !== 'string' || typeof body.coverDataUrl !== 'string') {
+      return error('公众号长文草稿参数不完整')
+    }
+    const title = body.title.trim()
+    const content = body.content.trim()
+    if (!title || title.length > 64) return error('文章标题不能为空且不能超过 64 字')
+    if (!content) return error('公众号文章正文不能为空')
+    if (content.length > 30_000) return error('公众号文章正文不能超过 30000 字', 413)
+    try {
+      const cover = decodeImageDataUrl(body.coverDataUrl, 2 * 1024 * 1024)
+      if (cover.mimeType !== 'image/jpeg') return error('公众号封面必须转换为 JPEG')
+    }
+    catch (cause) { return error(cause instanceof Error ? cause.message : '封面图片无效') }
+    const attempt = publish.createAttempt({
+      publishItemId: null,
+      platform: 'wechat',
+      action: 'wechat_article_draft',
+      retryNo: 0,
+      // Never persist user-authored article text or the submitted image in audit metadata.
+      request: { title, contentLength: content.length },
+    })
+    try {
+      const result = await wechat.createArticleDraft({
+        title,
+        author: typeof body.author === 'string' ? body.author.slice(0, 16) : undefined,
+        digest: typeof body.digest === 'string' ? body.digest.slice(0, 120) : undefined,
+        content,
+        coverDataUrl: body.coverDataUrl,
+      })
+      publish.finishAttempt(attempt.id, { status: 'success', mediaId: result.mediaId, result: { contentLength: content.length } })
+      return json({ result, attemptId: attempt.id })
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : '同步公众号长文草稿失败'
+      publish.finishAttempt(attempt.id, { status: 'failed', errorMessage: message })
+      return error(message, 502)
+    }
+  })
+
   register('/api/paipiange.wechat.sticker', ['POST'], async (request) => {
     const body = await request.json().catch(() => null) as {
       title?: unknown

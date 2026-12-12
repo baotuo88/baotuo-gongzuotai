@@ -1,6 +1,8 @@
 import { ArrowSquareOut, Copy, MagnifyingGlass, Sparkle, X } from '@phosphor-icons/react'
 import { useEffect, useMemo, useState } from 'react'
 import { PageIntro, EmptyState, type ToastState } from '../primitives'
+import { createDatasetLoader } from '../datasetLoader'
+import { useDataset } from '../useDataset'
 import {
   buildCatalog,
   copyPromptText,
@@ -11,13 +13,18 @@ import {
   type CatalogEntry,
   type PromptCollection,
   type PromptPreset,
+  type RawPromptDataset,
 } from './catalog'
-import promptsData from './datasets/prompts.data'
-import gptImage2Data from './datasets/gpt-image-2.data'
 import manifestRaw from './datasets/manifest.json'
 import type { DatasetManifest } from './catalog'
 
 const manifest = manifestRaw as unknown as DatasetManifest
+const datasetLoader = createDatasetLoader<PromptCollection, RawPromptDataset>({
+  prompts: async () => (await import('./datasets/prompts.data')).default,
+  'gpt-image-2': async () => (await import('./datasets/gpt-image-2.data')).default,
+})
+const COUNTS = { prompts: manifest.prompts.count, 'gpt-image-2': manifest.gptImage2.count }
+const TOTAL_COUNT = COUNTS.prompts + COUNTS['gpt-image-2']
 
 const PAGE_SIZE = 60
 /** 提示词配图（相对路径）解析的远程站点基址；加载失败时卡片降级为纯文字。 */
@@ -64,13 +71,20 @@ export function PromptLibraryPage({ onToast, onUsePrompt }: {
   const [selected, setSelected] = useState<CatalogEntry | null>(null)
   const [failedDetailImages, setFailedDetailImages] = useState<Set<number>>(() => new Set())
 
-  const catalog = useMemo(() => buildCatalog(promptsData, gptImage2Data), [])
+  const prompts = useDataset(datasetLoader, 'prompts', collection !== 'gpt-image-2')
+  const gptImage2 = useDataset(datasetLoader, 'gpt-image-2', collection !== 'prompts')
+  const promptsData = prompts.status === 'ready' ? prompts.data : undefined
+  const gptImage2Data = gptImage2.status === 'ready' ? gptImage2.data : undefined
+  const requiredStates = collection === 'all' ? [prompts, gptImage2] : collection === 'prompts' ? [prompts] : [gptImage2]
+  const loadFailed = requiredStates.some((state) => state.status === 'error')
+  const isLoading = !loadFailed && requiredStates.some((state) => state.status === 'idle' || state.status === 'loading')
+  const retryLoading = () => {
+    if (collection !== 'gpt-image-2') void datasetLoader.load('prompts')
+    if (collection !== 'prompts') void datasetLoader.load('gpt-image-2')
+  }
+
+  const catalog = useMemo(() => buildCatalog(promptsData, gptImage2Data), [promptsData, gptImage2Data])
   const categories = useMemo(() => gptCategories(catalog), [catalog])
-  const counts = useMemo(() => {
-    const result = { prompts: 0, 'gpt-image-2': 0 }
-    for (const entry of catalog) result[entry.collection] += 1
-    return result
-  }, [catalog])
   const filtered = useMemo(
     () => filterCatalog(catalog, { query, collection, category }),
     [catalog, query, collection, category],
@@ -110,10 +124,10 @@ export function PromptLibraryPage({ onToast, onUsePrompt }: {
     <div className="pa-page">
       <PageIntro
         title="提示词库"
-        description={`精选图片生成提示词与 GPT-Image-2 案例，浏览、复制或一键带入图像工作台。数据同步自 ${syncLabel} · ${syncDate} · 共 ${catalog.length} 条。`}
+        description={`精选图片生成提示词与 GPT-Image-2 案例，浏览、复制或一键带入图像工作台。数据同步自 ${syncLabel} · ${syncDate} · 共 ${TOTAL_COUNT} 条。`}
       />
 
-      <section className="pa-panel pa-promptlib-panel">
+      <section className="pa-panel pa-promptlib-panel" aria-busy={isLoading}>
         <div className="pa-promptlib-toolbar">
           <div className="pa-promptlib-tabs" role="tablist" aria-label="提示词数据集切换">
             {(['all', 'prompts', 'gpt-image-2'] as const).map((tab) => (
@@ -127,7 +141,7 @@ export function PromptLibraryPage({ onToast, onUsePrompt }: {
                 onClick={() => { setCollection(tab); setCategory('') }}
               >
                 {COLLECTION_LABELS[tab]}
-                <span>{tab === 'all' ? catalog.length : counts[tab]}</span>
+                <span>{tab === 'all' ? TOTAL_COUNT : COUNTS[tab]}</span>
               </button>
             ))}
           </div>
@@ -160,9 +174,15 @@ export function PromptLibraryPage({ onToast, onUsePrompt }: {
           </div>
         )}
 
-        <p className="pa-promptlib-count" role="status" aria-live="polite">共 {filtered.length} 条结果</p>
+        <p className="pa-promptlib-count" role="status" aria-live="polite">
+          {loadFailed ? '提示词数据加载失败' : isLoading ? '正在加载提示词…' : `共 ${filtered.length} 条结果`}
+        </p>
 
-        {filtered.length === 0 ? (
+        {loadFailed ? (
+          <EmptyState title="提示词暂时无法载入" description="请检查网络后重试，也可以切换到其他数据集浏览。" action="重试加载" onAction={retryLoading} />
+        ) : isLoading ? (
+          <div className="pa-empty-state">正在载入提示词，请稍候…</div>
+        ) : filtered.length === 0 ? (
           <EmptyState title="没有匹配的提示词" description="换个关键词或分类试试" action="清空筛选" onAction={() => { setQuery(''); setCategory('') }} />
         ) : (
           <>

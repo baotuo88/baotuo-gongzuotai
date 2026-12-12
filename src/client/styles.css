@@ -5349,6 +5349,10 @@
 .pa-root .pa-comic-publish__actions > button {
   min-height: 44px;
 }
+.pa-root .pa-comic-publish__actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
 
 /* ===== 设置中心：微信公众号 ===== */
 .pa-root .pa-wechat-settings {
@@ -5480,6 +5484,9 @@
   }
   .pa-root .pa-modal__actions {
     flex-direction: column-reverse;
+  }
+  .pa-root .pa-comic-publish__actions {
+    grid-template-columns: 1fr;
   }
   .pa-root .pa-modal__actions > button {
     width: 100%;
@@ -6097,6 +6104,20 @@
   margin-top: 8px;
   font-size: 12px;
   color: var(--pa-muted);
+}
+.pa-root .pa-model-suggest__feedback {
+  margin: 6px 0;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--pa-danger) 30%, transparent);
+  border-radius: var(--pa-radius-sm);
+  color: var(--pa-danger);
+  background: color-mix(in srgb, var(--pa-danger) 8%, transparent);
+  font-size: 12px;
+}
+.pa-root .pa-model-suggest__feedback[data-ok="true"] {
+  border-color: color-mix(in srgb, var(--pa-success) 30%, transparent);
+  color: var(--pa-success);
+  background: color-mix(in srgb, var(--pa-success) 8%, transparent);
 }
 .pa-root .pa-model-suggest__filter {
   width: 100%;
@@ -7755,6 +7776,95 @@
   }
 }
 
+/* 公众号九阶段长文创作；新增样式限定在应用命名空间内。 */
+.pa-root .pa-graphic-article-workflow {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 18px;
+  padding: clamp(16px, 2vw, 24px);
+}
+.pa-root .pa-graphic-article-workflow > p {
+  margin: 0;
+  color: var(--pa-muted);
+  line-height: 1.65;
+}
+.pa-root .pa-graphic-article-steps {
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  gap: 8px;
+}
+.pa-root .pa-graphic-article-steps span {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  padding: 8px 10px;
+  border: 1px solid var(--pa-border);
+  border-radius: 10px;
+  color: var(--pa-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.pa-root .pa-graphic-article-steps span[data-current="true"] {
+  border-color: var(--pa-accent);
+  background: var(--pa-accent-soft);
+  color: var(--pa-ink);
+}
+.pa-root .pa-graphic-article-steps button {
+  display: flex;
+  min-width: 0;
+  min-height: 44px;
+  align-items: center;
+  padding: 8px 10px;
+  border: 1px solid var(--pa-border);
+  border-radius: 10px;
+  background: var(--pa-surface-panel);
+  color: var(--pa-muted);
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+.pa-root .pa-graphic-article-steps button[data-current="true"] {
+  border-color: var(--pa-accent);
+  background: color-mix(in srgb, var(--pa-accent) 13%, var(--pa-surface-panel));
+  color: var(--pa-text);
+}
+.pa-root .pa-graphic-article-steps button[data-approved="true"] { color: var(--pa-success); }
+.pa-root .pa-graphic-article-steps button[data-stale="true"] { color: var(--pa-danger); }
+.pa-root .pa-graphic-article-steps button:disabled { cursor: not-allowed; opacity: .55; }
+.pa-root .pa-graphic-article-options { display: grid; grid-template-columns: minmax(180px, 1fr) 2fr; gap: 14px; }
+.pa-root .pa-graphic-article-check,
+.pa-root .pa-graphic-article-warning {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--pa-border);
+  border-radius: 12px;
+  color: var(--pa-muted);
+}
+.pa-root .pa-graphic-article-warning { color: var(--pa-danger); }
+.pa-root .pa-graphic-article-check strong { color: var(--pa-gold-light); }
+.pa-root .pa-graphic-article-check span[data-status="warning"] { color: var(--pa-danger); }
+.pa-root .pa-graphic-article-check span[data-status="pass"] { color: var(--pa-success); }
+.pa-root .pa-graphic-article-actions { align-items: center; }
+.pa-root .pa-graphic-save-state { color: var(--pa-muted); font-size: 12px; }
+.pa-root .pa-graphic-save-state[data-state="failed"] { color: var(--pa-danger); }
+.pa-root .pa-graphic-article-steps span[data-approved="true"] {
+  border-color: #a8c3a5;
+  color: #416b43;
+}
+.pa-root .pa-graphic-article-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.pa-root .pa-graphic-article-actions button { min-height: 44px; }
+@media (max-width: 980px) {
+  .pa-root .pa-graphic-article-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .pa-root .pa-graphic-article-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pa-root .pa-graphic-article-actions { display: grid; grid-template-columns: 1fr; }
+  .pa-root .pa-graphic-article-options { grid-template-columns: 1fr; }
+}
+
 /* ===== 侧边栏分组、底部双入口与页内二级 Tab ===== */
 .pa-root .pa-nav {
   gap: 10px;
@@ -8175,4 +8285,168 @@
 .pa-root .pa-about-repos__drive-btn:focus-visible {
   outline: 2px solid var(--pa-accent);
   outline-offset: 2px;
+}
+
+/* ===== 公众号工坊 MVP：选题、分镜校对与草稿交付 ===== */
+.pa-root .pa-graphic-suggest {
+  align-self: flex-start;
+  min-height: 44px;
+}
+
+.pa-root .pa-graphic-suggestions {
+  display: grid;
+  gap: 7px;
+  margin: -2px 0 4px;
+}
+
+.pa-root .pa-graphic-suggestions button {
+  display: grid;
+  min-height: 54px;
+  gap: 3px;
+  padding: 9px 11px;
+  color: var(--pa-text);
+  background: color-mix(in srgb, var(--pa-surface-ink) 45%, transparent);
+  border: 1px solid var(--pa-border-soft);
+  border-radius: 10px;
+  text-align: left;
+}
+
+.pa-root .pa-graphic-suggestions button:hover {
+  background: color-mix(in srgb, var(--pa-accent) 9%, transparent);
+  border-color: color-mix(in srgb, var(--pa-accent) 35%, transparent);
+}
+
+.pa-root .pa-graphic-suggestions strong {
+  font-size: 12px;
+}
+
+.pa-root .pa-graphic-suggestions span {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--pa-muted);
+  font-size: 11px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.pa-root .pa-graphic-page-editor {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 11px 12px;
+  background: color-mix(in srgb, var(--pa-surface-ink) 26%, transparent);
+  border: 1px solid var(--pa-border-soft);
+  border-radius: 11px;
+}
+
+.pa-root .pa-graphic-page-editor summary {
+  min-height: 28px;
+  color: var(--pa-muted);
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.pa-root .pa-graphic-page-editor[open] summary {
+  margin-bottom: 3px;
+  color: var(--pa-accent-strong);
+}
+
+.pa-root .pa-graphic-publish__meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.pa-root .pa-graphic-publish__meta .pa-field--full {
+  grid-column: 1 / -1;
+}
+
+.pa-root .pa-graphic-publish__preview {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.pa-root .pa-graphic-publish__item {
+  display: grid;
+  align-content: start;
+  gap: 7px;
+  min-width: 0;
+}
+
+.pa-root .pa-graphic-publish__preview img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  object-fit: cover;
+  background: var(--pa-surface-ink);
+  border: 1px solid var(--pa-border-soft);
+  border-radius: 8px;
+}
+
+.pa-root .pa-graphic-publish__item .pa-field {
+  gap: 5px;
+}
+
+.pa-root .pa-graphic-publish__notice,
+.pa-root .pa-graphic-publish__progress {
+  margin: 12px 0 0;
+  color: var(--pa-muted);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.pa-root .pa-graphic-publish__progress {
+  color: var(--pa-accent-strong);
+}
+
+.pa-root .pa-article-draft__cover {
+  display: grid;
+  gap: 10px;
+}
+
+.pa-root .pa-article-draft .pa-modal__head .pa-icon-button {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.pa-root .pa-article-draft__cover img {
+  display: block;
+  width: min(100%, 450px);
+  aspect-ratio: 900 / 383;
+  object-fit: cover;
+  border: 1px solid var(--pa-border-soft);
+  border-radius: 12px;
+}
+
+.pa-root .pa-article-draft__copy {
+  max-height: 220px;
+  overflow: auto;
+  padding: 14px 16px;
+  border: 1px solid var(--pa-border-soft);
+  border-radius: 12px;
+  background: var(--pa-surface-panel);
+}
+
+.pa-root .pa-article-draft__copy p {
+  margin: 8px 0 0;
+  color: var(--pa-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.7;
+}
+
+@media (max-width: 640px) {
+  .pa-root .pa-graphic-publish__meta {
+    grid-template-columns: 1fr;
+  }
+
+  .pa-root .pa-graphic-publish__meta .pa-field--full {
+    grid-column: auto;
+  }
+
+  .pa-root .pa-graphic-publish .pa-modal__actions {
+    flex-wrap: wrap;
+  }
 }

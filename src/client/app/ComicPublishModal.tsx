@@ -10,6 +10,7 @@ import {
   type WechatChannelSummary,
 } from './hostClient'
 import { processImage, type ImageProcessOptions } from './imageProcessing'
+import { createComicPdf, type ComicPdfPage } from './comicPdf'
 
 interface Toast {
   (message: string, tone?: 'info' | 'success' | 'warning'): void
@@ -35,7 +36,7 @@ export function ComicPublishModal({
   const [captions, setCaptions] = useState(() => results.map((_, index) => initialCaptions[index] ?? initialTitle))
   const [correctText, setCorrectText] = useState(true)
   const [channel, setChannel] = useState<WechatChannelSummary | null>(null)
-  const [busy, setBusy] = useState<'preview' | 'export' | 'long' | 'wechat' | 'sticker' | null>(null)
+  const [busy, setBusy] = useState<'preview' | 'export' | 'pdf' | 'long' | 'wechat' | 'sticker' | null>(null)
   const [progress, setProgress] = useState('')
   const [previewImages, setPreviewImages] = useState<string[]>([])
   // 缓存最近一次「图片处理」结果，发布失败后可复用，避免重新压缩/叠字。
@@ -133,6 +134,38 @@ export function ComicPublishModal({
       onToast(`已导出 ${results.length} 张合成长图`, 'success')
     } catch (cause) {
       onToast(cause instanceof Error ? cause.message : '长图导出失败', 'warning')
+    } finally {
+      setBusy(null)
+      setProgress('')
+    }
+  }
+
+  const exportPdf = async () => {
+    setBusy('pdf')
+    try {
+      const pages: ComicPdfPage[] = []
+      for (let index = 0; index < results.length; index += 1) {
+        setProgress(`正在准备第 ${index + 1}/${results.length} 页高清画册`)
+        const blob = await processJpegWithinLimit(assetUrl(results[index].id), {
+          maxWidth: 1800,
+          format: 'image/jpeg',
+          quality: 0.9,
+          ...(correctText ? { titleOverlay: captions[index]?.trim() || title } : {}),
+        }, 3 * 1024 * 1024, [0.9, 0.82, 0.72, 0.62])
+        const dataUrl = await blobToDataUrl(blob)
+        const image = await loadImage(dataUrl)
+        pages.push({
+          jpeg: dataUrlToBytes(dataUrl),
+          width: image.naturalWidth,
+          height: image.naturalHeight,
+        })
+      }
+      setProgress('正在生成 A4 PDF 画册')
+      const pdf = createComicPdf(pages, title.trim())
+      downloadBlob(new Blob([pdf.buffer as ArrayBuffer], { type: 'application/pdf' }), `${safeDownloadName(title)}-漫画画册.pdf`)
+      onToast(`已导出 ${pages.length} 页 A4 漫画画册`, 'success')
+    } catch (cause) {
+      onToast(cause instanceof Error ? cause.message : 'PDF 画册导出失败', 'warning')
     } finally {
       setBusy(null)
       setProgress('')
@@ -283,6 +316,9 @@ export function ComicPublishModal({
           <button type="button" className="pa-secondary-button" disabled={Boolean(busy) || !results.length || !title.trim()} onClick={() => void exportPack()}>
             <DownloadSimple aria-hidden="true" size={17} />{busy === 'export' ? '导出中…' : '导出贴图包'}
           </button>
+          <button type="button" className="pa-secondary-button" disabled={Boolean(busy) || !results.length || !title.trim()} onClick={() => void exportPdf()}>
+            <DownloadSimple aria-hidden="true" size={17} />{busy === 'pdf' ? '生成中…' : '导出 PDF 画册'}
+          </button>
           <button type="button" className="pa-secondary-button" disabled={Boolean(busy) || !results.length || !title.trim()} onClick={() => void exportLongImage()}>
             <DownloadSimple aria-hidden="true" size={17} />{busy === 'long' ? '拼接中…' : '导出长图'}
           </button>
@@ -337,6 +373,19 @@ function blobToDataUrl(blob: Blob): Promise<string> {
     reader.onerror = () => reject(new Error('图片转换失败'))
     reader.readAsDataURL(blob)
   })
+}
+
+function dataUrlToBytes(dataUrl: string): Uint8Array {
+  const [header, encoded] = dataUrl.split(',', 2)
+  if (header !== 'data:image/jpeg;base64' || !encoded) {
+    throw new Error('漫画图片格式无效，无法写入 PDF')
+  }
+  const binary = atob(encoded)
+  const bytes = new Uint8Array(binary.length)
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index)
+  }
+  return bytes
 }
 
 function downloadBlob(blob: Blob, filename: string): void {

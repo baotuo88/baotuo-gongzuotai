@@ -10,6 +10,7 @@ import { OpenAiLlmService } from './openAiLlmService'
 import { LoginRateLimiter, validSession } from './auth'
 import { handlePublicRoute } from './publicRoutes'
 import { parseBackupKey } from '../host/storage/backupCrypto'
+import { dispatchStandaloneApiRoute, type StandaloneApiRoute } from './apiDispatcher'
 
 const dataRoot = process.env.PAIPIANGE_DATA_DIR?.trim() || './data'
 const adminPassword = process.env.PAIPIANGE_ADMIN_PASSWORD ?? ''
@@ -45,10 +46,9 @@ function dirnameFromHere(): string {
   return resolve(fileURLToPath(new URL('.', import.meta.url)))
 }
 
-type StandaloneRoute = {
+type StandaloneRoute = StandaloneApiRoute & {
   kind: 'exact' | 'prefix'
   path: string
-  handler: (req: IncomingMessage, res: ServerResponse) => void | Promise<void>
 }
 
 function json(response: ServerResponse, status: number, payload: unknown, headers: Record<string, string> = {}): void {
@@ -143,17 +143,7 @@ async function main(): Promise<void> {
       if (handledPublicRoute) return
 
       if (url.pathname.startsWith('/api/')) {
-        const route = routes.get(url.pathname)
-        if (route) {
-          try {
-            await route.handler(request, response)
-          } catch (error) {
-            if (!response.headersSent) json(response, 500, { error: error instanceof Error ? error.message : String(error) })
-            else response.end()
-          }
-          return
-        }
-        json(response, 404, { error: 'API 路由不存在' })
+        await dispatchStandaloneApiRoute(request, response, url.pathname, routes, sessionSecret)
         return
       }
       sendStatic(response, url.pathname)

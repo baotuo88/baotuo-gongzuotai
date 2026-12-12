@@ -8,10 +8,12 @@
  * listBackends（文字/图片后端）、风格预设（stylePresets 里「奶油粉」等）。
  */
 
-import { ArrowLeft, Sparkle, ImageSquare, TrashSimple, ArrowSquareOut, DownloadSimple, X } from '@phosphor-icons/react'
+import { ArrowLeft, Sparkle, ImageSquare, TrashSimple, ArrowSquareOut, DownloadSimple, X, Lightbulb, PaperPlaneTilt } from '@phosphor-icons/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   generateStoryboard,
+  generateGraphicArticleStage,
+  createCreation,
   enqueueImages,
   listBackends,
   assetUrl,
@@ -20,7 +22,9 @@ import {
   saveGraphicSession,
   listTasks,
   waitForTask,
+  suggestInspirations,
   type Backend,
+  type ArticleWorkflowState,
   type StoryboardResult,
   type StoryboardPage,
 } from '../hostClient'
@@ -28,6 +32,9 @@ import { absoluteAssetUrl } from '../Lightbox'
 import { GroupedModelPicker, backendToGroup, decodePick, type ModelGroup } from '../GroupedModelPicker'
 import { buildPageTaskMap, extractAssetId } from './graphicRecover'
 import { extractImageFilesFromClipboard, readImageAsDataUrl } from '../pasteImages'
+import { GraphicPublishModal } from './GraphicPublishModal'
+import { ArticleDraftModal } from './ArticleDraftModal'
+import { ARTICLE_DRAFT_LIMIT, ARTICLE_STYLES, ARTICLE_WORKFLOW_STAGES, confirmArticleStage, editArticleStage, emptyArticleWorkflow, inspectArticle, invalidateArticleWorkflow } from '../../../shared/articleWorkflow'
 
 interface Toast {
   (message: string, tone?: 'info' | 'success' | 'warning'): void
@@ -99,10 +106,19 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
   const [imageBackends, setImageBackends] = useState<Backend[]>([])
   const [imagePick, setImagePick] = useState('')
   const [breaking, setBreaking] = useState(false)
+  const [articleWorkflow, setArticleWorkflow] = useState<ArticleWorkflowState>(emptyArticleWorkflow)
+  const [articleGenerating, setArticleGenerating] = useState(false)
+  const [articleSaveState, setArticleSaveState] = useState<'saved' | 'saving' | 'failed'>('saved')
+  const articleAbortRef = useRef<AbortController | null>(null)
+  const articleRevisionRef = useRef(0)
   const [storyboard, setStoryboard] = useState<StoryboardResult | null>(null)
   const [pages, setPages] = useState<PageRecord[]>([])
   const [activeIndex, setActiveIndex] = useState(0)
   const [warnings, setWarnings] = useState<string[]>([])
+  const [suggestions, setSuggestions] = useState<Awaited<ReturnType<typeof suggestInspirations>>>([])
+  const [suggesting, setSuggesting] = useState(false)
+  const [publishing, setPublishing] = useState(false)
+  const [publishingArticle, setPublishingArticle] = useState(false)
   const [referenceImages, setReferenceImages] = useState<string[]>([])
   const [sessionId, setSessionId] = useState('')
   const [restoredFlag, setRestoredFlag] = useState(false)
@@ -151,6 +167,7 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
     if (!loaded) return
     if (saveTimer.current) clearTimeout(saveTimer.current)
     saveTimer.current = setTimeout(() => {
+      setArticleSaveState('saving')
       saveGraphicSession({
         sourceText,
         topic,
@@ -160,12 +177,15 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
         storyboard,
         pages: pages.map((p) => ({ page: p.page, assetId: p.assetId, error: p.error })),
         sessionId,
-      }).catch(() => {})
+        articleWorkflow,
+      }).then(() => setArticleSaveState('saved')).catch(() => setArticleSaveState('failed'))
     }, 300)
     return () => {
       if (saveTimer.current) clearTimeout(saveTimer.current)
     }
-  }, [loaded, sourceText, topic, pageCount, textPick, imagePick, storyboard, pages, sessionId])
+  }, [loaded, sourceText, topic, pageCount, textPick, imagePick, storyboard, pages, sessionId, articleWorkflow])
+
+  useEffect(() => () => articleAbortRef.current?.abort(), [])
 
   // pagesRef 始终指向最新 pages，供异步回填逻辑读取。
   useEffect(() => {
@@ -240,6 +260,7 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
         setPages(session.pages.map((p) => ({ page: p.page, assetId: p.assetId, error: p.error })))
         setWarnings(session.storyboard?.warnings ?? [])
         setSessionId(session.sessionId)
+        setArticleWorkflow(session.articleWorkflow)
         if (session.sessionId && session.pages.some((p) => !p.assetId)) {
           const stillRunning = await refreshFromTasks(session.sessionId)
           if (stillRunning && !cancelled) startPolling(session.sessionId)
@@ -315,6 +336,109 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
     } finally {
       setBreaking(false)
     }
+  }
+
+  const generateArticleStage = async () => {
+    if (!sourceText.trim() || !topic.trim()) { onToast('请填写主题并提供素材，再开始长文工作流', 'warning'); return }
+    if (!textBackend?.id) { onToast('请先选择文字模型', 'warning'); return }
+    setArticleGenerating(true)
+    const controller = new AbortController()
+    articleAbortRef.current = controller
+    const revision = articleRevisionRef.current
+    try {
+      const stage = articleWorkflow.stage
+      await saveGraphicSession({
+        sourceText, topic, pageCount, textPick, imagePick, storyboard,
+        pages: pages.map((page) => ({ page: page.page, assetId: page.assetId, error: page.error })),
+        sessionId, articleWorkflow,
+      })
+      const text = await generateGraphicArticleStage({
+        stage, topic, sourceText,
+        previousDrafts: articleWorkflow.drafts.slice(0, stage),
+        backendId: textBackend.id,
+        model: textModelId || textBackend.text?.model,
+        style: articleWorkflow.style,
+        styleInstruction: articleWorkflow.styleInstruction,
+      }, controller.signal)
+      if (revision !== articleRevisionRef.current) return
+      setArticleWorkflow((current) => editArticleStage(current, stage, text))
+      onToast(`${ARTICLE_WORKFLOW_STAGES[stage]}已生成，请核对并编辑`, 'success')
+    } catch (cause) { onToast(cause instanceof Error ? cause.message : '阶段生成失败', 'warning') }
+    finally { if (articleAbortRef.current === controller) articleAbortRef.current = null; setArticleGenerating(false) }
+  }
+
+  const approveArticleStage = () => {
+    setArticleWorkflow(confirmArticleStage)
+    onToast(articleWorkflow.stage === 8 ? '九阶段流程已完成；请仍自行核验事实并审核发布' : '本阶段已确认，可进入下一阶段', 'success')
+  }
+
+  const updateSource = (value: string) => {
+    if (value === sourceText) return
+    articleRevisionRef.current += 1
+    articleAbortRef.current?.abort()
+    setSourceText(value)
+    setArticleWorkflow(invalidateArticleWorkflow)
+  }
+
+  const updateTopic = (value: string) => {
+    if (value === topic) return
+    articleRevisionRef.current += 1
+    articleAbortRef.current?.abort()
+    setTopic(value)
+    setArticleWorkflow(invalidateArticleWorkflow)
+  }
+
+  const exportFinalArticle = () => {
+    const text = articleWorkflow.drafts[7]?.trim()
+    if (!text || !articleWorkflow.approved[7]) return
+    const title = (topic.trim() || '公众号文章').replace(/[\\/:*?"<>|]/g, '_').slice(0, 60)
+    const url = URL.createObjectURL(new Blob([`# ${title}\n\n${text}\n`], { type: 'text/markdown;charset=utf-8' }))
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = `${title}.md`
+    anchor.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    onToast('已导出 Markdown 文章', 'success')
+  }
+
+  const copyFinalArticle = async () => {
+    const text = articleWorkflow.drafts[7]?.trim()
+    if (!text || !articleWorkflow.approved[7]) return
+    try { await navigator.clipboard.writeText(text); onToast('已复制润色后的文章', 'success') }
+    catch { onToast('复制失败，请检查浏览器剪贴板权限', 'warning') }
+  }
+
+  const saveFinalArticle = async () => {
+    const content = articleWorkflow.drafts[7]?.trim()
+    if (!content || !articleWorkflow.approved[7]) return
+    try {
+      await createCreation({ studio: 'article', title: topic.trim() || '公众号文章', topic: topic.trim(), content, style: 'clear', requirement: '九阶段公众号长文工作流成稿', status: 'draft' })
+      onToast('文章已保存到作品库草稿', 'success')
+    } catch (cause) { onToast(cause instanceof Error ? cause.message : '保存作品失败', 'warning') }
+  }
+
+  const handleSuggestTopics = async () => {
+    setSuggesting(true)
+    setSuggestions([])
+    try {
+      const result = await suggestInspirations({ topics: topic.trim() ? [topic.trim()] : [], count: 4 })
+      setSuggestions(result)
+      if (!result.length) onToast('暂未生成选题，请检查文字模型配置后重试', 'warning')
+    } catch (cause) {
+      onToast(cause instanceof Error ? cause.message : '选题推荐失败', 'warning')
+    } finally {
+      setSuggesting(false)
+    }
+  }
+
+  const updateActivePage = (patch: Partial<StoryboardPage>) => {
+    setPages((current) => current.map((item, index) => index === activeIndex
+      ? { ...item, page: { ...item.page, ...patch } }
+      : item))
+    setStoryboard((current) => current ? {
+      ...current,
+      pages: current.pages.map((page, index) => index === activeIndex ? { ...page, ...patch } : page),
+    } : current)
   }
 
   const generatePage = async (index: number) => {
@@ -405,8 +529,35 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
     <div className="pa-page pa-studio-page">
       <div className="pa-studio-heading">
         <button type="button" className="pa-icon-button" aria-label="返回" onClick={onBack}><ArrowLeft aria-hidden="true" size={19} /></button>
-        <div><span className="pa-overline">GRAPHIC STUDIO</span><h1>公众号创作</h1><p>粘贴素材 → 文本模型拆页 → 逐页生成带文字的竖图（图片模型直接渲染标题与文案）。</p></div>
+        <div><span className="pa-overline">WECHAT CREATION STUDIO</span><h1>公众号创作</h1><p>选题推荐后补充真实素材，再完成图文分镜、逐页校对与草稿同步；同步后仍需在公众号后台审核发布。</p></div>
       </div>
+
+      <section className="pa-panel pa-graphic-article-workflow" aria-labelledby="pa-article-workflow-title">
+        <div className="pa-graphic-section-head"><h2 id="pa-article-workflow-title">公众号长文工作流</h2><span className="pa-graphic-done">阶段 {articleWorkflow.stage + 1}/9 · {articleWorkflow.approved.filter(Boolean).length} 已确认</span></div>
+        <p>按选题、读者、观点、大纲、标题、开篇、正文、润色、发布检查逐步协作；每步都需人工确认。模型输出不是事实核验或合规结论。</p>
+        <div className="pa-graphic-article-steps" aria-label="长文创作阶段">
+          {ARTICLE_WORKFLOW_STAGES.map((name, index) => <button type="button" key={name} data-current={index === articleWorkflow.stage} data-approved={articleWorkflow.approved[index]} data-stale={articleWorkflow.stale[index]} aria-current={index === articleWorkflow.stage ? 'step' : undefined} disabled={index > articleWorkflow.stage && !articleWorkflow.approved.slice(0, index).every(Boolean)} onClick={() => setArticleWorkflow((current) => ({ ...current, stage: index }))}>{index + 1}. {name}{articleWorkflow.approved[index] ? ' ✓' : articleWorkflow.stale[index] ? ' · 待重审' : ''}</button>)}
+        </div>
+        <div className="pa-graphic-article-options">
+          <label className="pa-field"><span>文章风格</span><select disabled={articleGenerating} value={articleWorkflow.style} onChange={(event) => { articleRevisionRef.current += 1; articleAbortRef.current?.abort(); setArticleWorkflow((current) => ({ ...invalidateArticleWorkflow(current), style: event.target.value as ArticleWorkflowState['style'] })) }}>{Object.entries(ARTICLE_STYLES).map(([id, style]) => <option key={id} value={id}>{style.label}</option>)}</select></label>
+          <label className="pa-field"><span>自定义风格要求</span><input disabled={articleGenerating} maxLength={4000} value={articleWorkflow.styleInstruction} onChange={(event) => { articleRevisionRef.current += 1; articleAbortRef.current?.abort(); setArticleWorkflow((current) => ({ ...invalidateArticleWorkflow(current), styleInstruction: event.target.value })) }} placeholder="例如：句子简洁、面向初学者" /></label>
+        </div>
+        <label className="pa-field"><span>{ARTICLE_WORKFLOW_STAGES[articleWorkflow.stage]}（可编辑，确认后进入下一步；最多 {ARTICLE_DRAFT_LIMIT} 字）</span><textarea disabled={articleGenerating} rows={8} maxLength={ARTICLE_DRAFT_LIMIT} value={articleWorkflow.drafts[articleWorkflow.stage] ?? ''} onChange={(event) => setArticleWorkflow((current) => editArticleStage(current, current.stage, event.target.value))} placeholder="生成结果会出现在这里，你也可以直接编写或修改。" /></label>
+        {articleWorkflow.stale[articleWorkflow.stage] && <p className="pa-graphic-article-warning">前序内容已修改，本阶段为旧稿；请重新生成或人工更新并确认。</p>}
+        {articleWorkflow.stage === 8 && articleWorkflow.drafts[7] && (() => { const check = inspectArticle(articleWorkflow.drafts[7]); return <div className="pa-graphic-article-check" aria-live="polite"><strong>本地写作检查 · {check.characters} 字</strong>{check.checks.map((item) => <span key={item.id} data-status={item.status}><b>{item.label} · {item.status === 'pass' ? '通过规则检查' : item.status === 'warning' ? '建议处理' : '需人工检查'}</b>：{item.detail}</span>)}</div> })()}
+        <div className="pa-graphic-article-actions">
+          <button type="button" className="pa-primary-button" onClick={() => void generateArticleStage()} disabled={articleGenerating || articleWorkflow.approved[articleWorkflow.stage]}><Sparkle aria-hidden="true" size={16} weight="fill" />{articleGenerating ? '生成中…' : articleWorkflow.drafts[articleWorkflow.stage] ? '重新生成本阶段' : '生成本阶段'}</button>
+          {articleGenerating && <button type="button" className="pa-secondary-button" onClick={() => articleAbortRef.current?.abort()}>取消生成</button>}
+          <button type="button" className="pa-secondary-button" onClick={approveArticleStage} disabled={!articleWorkflow.drafts[articleWorkflow.stage]?.trim() || articleWorkflow.approved[articleWorkflow.stage] || articleWorkflow.stale[articleWorkflow.stage] || articleGenerating || articleWorkflow.approved.slice(0, articleWorkflow.stage).some((approved) => !approved)}>{articleWorkflow.stage === 8 ? '确认完成' : '确认并进入下一阶段'}</button>
+          {articleWorkflow.approved[7] && <>
+            <button type="button" className="pa-secondary-button" onClick={() => void copyFinalArticle()}>复制润色稿</button>
+            <button type="button" className="pa-secondary-button" onClick={exportFinalArticle}>导出 Markdown</button>
+            <button type="button" className="pa-secondary-button" onClick={() => void saveFinalArticle()}>保存到作品库</button>
+            <button type="button" className="pa-primary-button" onClick={() => setPublishingArticle(true)}>同步长文到公众号草稿</button>
+          </>}
+          <span role="status" className="pa-graphic-save-state" data-state={articleSaveState}>{articleSaveState === 'saving' ? '正在保存…' : articleSaveState === 'failed' ? '保存失败，请稍后重试' : '草稿已保存'}</span>
+        </div>
+      </section>
 
       <div className="pa-graphic-layout">
         {/* 左栏：素材与参数 */}
@@ -414,11 +565,23 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
           <SectionHeading title="素材与参数" />
           <label className="pa-field">
             <span>主题</span>
-            <input value={topic} onChange={(e) => setTopic(e.target.value)} maxLength={80} placeholder="例如：38.8万彩礼能买什么" />
+            <input disabled={articleGenerating} value={topic} onChange={(e) => updateTopic(e.target.value)} maxLength={80} placeholder="例如：一段值得分享的真实故事" />
           </label>
+          <button type="button" className="pa-secondary-button pa-graphic-suggest" onClick={() => void handleSuggestTopics()} disabled={suggesting}>
+            <Lightbulb aria-hidden="true" size={17} />{suggesting ? '正在推荐选题…' : 'AI 推荐选题'}
+          </button>
+          {suggestions.length > 0 && (
+            <div className="pa-graphic-suggestions" aria-label="AI 推荐选题">
+              {suggestions.map((item) => (
+                <button key={item.id} type="button" onClick={() => { updateTopic(item.title); setSuggestions([]); onToast('选题已填入，请补充真实素材后再生成分镜', 'info') }}>
+                  <strong>{item.title}</strong><span>{item.description}</span>
+                </button>
+              ))}
+            </div>
+          )}
           <label className="pa-field">
             <span>素材文本（粘贴清单/原文）</span>
-            <textarea value={sourceText} onChange={(e) => setSourceText(e.target.value)} onPaste={handlePasteReference} placeholder="粘贴要拆解的内容，例如消费清单、商品列表、原文段落…也可 Ctrl+V 粘贴参考图" />
+            <textarea disabled={articleGenerating} maxLength={40000} value={sourceText} onChange={(e) => updateSource(e.target.value)} onPaste={handlePasteReference} placeholder="粘贴真实故事、资料或原文；事实不完整处会提示待核实，也可 Ctrl+V 粘贴参考图" />
           </label>
           {referenceImages.length > 0 && (
             <div className="pa-graphic-ref-list">
@@ -512,6 +675,12 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
                 {active.page.disclaimer && <small>{active.page.disclaimer}</small>}
               </div>
               <p className="pa-graphic-preview__brief">{active.page.visual_brief || active.page.title}</p>
+              <details className="pa-graphic-page-editor">
+                <summary>校对本页文案</summary>
+                <label className="pa-field"><span>页面标题</span><input value={active.page.title} maxLength={80} onChange={(event) => updateActivePage({ title: event.target.value })} /></label>
+                <label className="pa-field"><span>页面副标题</span><textarea value={active.page.subtitle} maxLength={240} rows={3} onChange={(event) => updateActivePage({ subtitle: event.target.value })} /></label>
+                <label className="pa-field"><span>画面说明</span><textarea value={active.page.visual_brief} maxLength={500} rows={3} onChange={(event) => updateActivePage({ visual_brief: event.target.value })} /></label>
+              </details>
               <div className="pa-graphic-preview__actions">
                 <button type="button" className="pa-primary-button" onClick={() => generatePage(activeIndex)} disabled={active.busy}>
                   <Sparkle aria-hidden="true" size={16} weight="fill" />{active.busy ? '生成中…' : active.assetId ? '重新生成底图' : '生成此页底图'}
@@ -537,12 +706,31 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
           <button type="button" className="pa-secondary-button" onClick={exportZip} disabled={doneCount === 0}>
             <DownloadSimple aria-hidden="true" size={16} />导出 ZIP
           </button>
+          <button type="button" className="pa-primary-button" onClick={() => setPublishing(true)} disabled={doneCount === 0 || publishing}>
+            <PaperPlaneTilt aria-hidden="true" size={16} />同步公众号草稿
+          </button>
           {warnings.length > 0 && (
             <div className="pa-graphic-warnings">
               {warnings.map((w, i) => <span key={i}>⚠ {w}</span>)}
             </div>
           )}
         </div>
+      )}
+      {publishing && (
+        <GraphicPublishModal
+          pages={pages.filter((page): page is PageRecord & { assetId: string } => Boolean(page.assetId))}
+          initialTitle={topic || storyboard?.topic || ''}
+          onClose={() => setPublishing(false)}
+          onToast={onToast}
+        />
+      )}
+      {publishingArticle && articleWorkflow.approved[7] && !articleWorkflow.stale[7] && (
+        <ArticleDraftModal
+          title={topic || '公众号文章'}
+          content={articleWorkflow.drafts[7]}
+          onClose={() => setPublishingArticle(false)}
+          onToast={onToast}
+        />
       )}
     </div>
   )

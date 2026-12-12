@@ -21,6 +21,7 @@ export function BackendFormModal({ initial, editingId, onClose, onSaved, onToast
   const [testingForm, setTestingForm] = useState(false)
   const [formTestResult, setFormTestResult] = useState<{ ok: boolean; message: string; latencyMs?: number } | null>(null)
   const [fetchingModels, setFetchingModels] = useState(false)
+  const [modelFetchResult, setModelFetchResult] = useState<{ target: 'llm-image' | 'llm-text'; ok: boolean; message: string } | null>(null)
   const [modelOptions, setModelOptions] = useState<string[]>([])
   const [modelFilter, setModelFilter] = useState('')
 
@@ -52,6 +53,7 @@ export function BackendFormModal({ initial, editingId, onClose, onSaved, onToast
 
   const handleFetchModels = async (target: 'llm-image' | 'llm-text') => {
     setFetchingModels(true)
+    setModelFetchResult(null)
     setModelOptions([])
     setModelFilter('')
     try {
@@ -63,13 +65,17 @@ export function BackendFormModal({ initial, editingId, onClose, onSaved, onToast
         }
         const result = await fetchBackendModels({ kind: 'llm-image', baseUrl, apiKey: editing.apiKey.trim() || undefined, backendId: editingId ?? undefined })
         if (result.ok) setModelOptions(result.models)
-        else onToast(result.message ?? '拉取失败', 'warning')
+        const message = result.message ?? (result.ok ? `已找到 ${result.models.length} 个模型` : '拉取失败')
+        setModelFetchResult({ target, ok: result.ok, message })
+        if (!result.ok) onToast(message, 'warning')
       } else {
         const baseUrl = editing.textBaseUrl.trim().replace(/\/+$/, '')
         if (baseUrl) {
           const result = await fetchBackendModels({ kind: 'llm-text', baseUrl, apiKey: editing.textApiKey.trim() || undefined, backendId: editingId ?? undefined })
           if (result.ok) setModelOptions(result.models)
-          else onToast(result.message ?? '拉取失败', 'warning')
+          const message = result.message ?? (result.ok ? `已找到 ${result.models.length} 个模型` : '拉取失败')
+          setModelFetchResult({ target, ok: result.ok, message })
+          if (!result.ok) onToast(message, 'warning')
         } else {
           const provider = editing.provider.trim()
           if (!provider) {
@@ -78,11 +84,15 @@ export function BackendFormModal({ initial, editingId, onClose, onSaved, onToast
           }
           const result = await fetchBackendModels({ kind: 'llm-text', provider })
           if (result.ok) setModelOptions(result.models)
-          else onToast(result.message ?? '拉取失败', 'warning')
+          const message = result.message ?? (result.ok ? `已找到 ${result.models.length} 个模型` : '拉取失败')
+          setModelFetchResult({ target, ok: result.ok, message })
+          if (!result.ok) onToast(message, 'warning')
         }
       }
     } catch (cause) {
-      onToast(cause instanceof Error ? cause.message : '拉取失败', 'warning')
+      const message = cause instanceof Error ? cause.message : '拉取失败'
+      setModelFetchResult({ target, ok: false, message })
+      onToast(message, 'warning')
     } finally {
       setFetchingModels(false)
     }
@@ -251,6 +261,7 @@ export function BackendFormModal({ initial, editingId, onClose, onSaved, onToast
                   onPickPrimary={(m) => setEditing({ ...editing, model: m })}
                   onSelectAll={() => selectAllModels('llm-image')}
                   loading={fetchingModels}
+                  feedback={modelFetchResult?.target === 'llm-image' ? modelFetchResult : null}
                 />
               </label>
             </>
@@ -293,6 +304,7 @@ export function BackendFormModal({ initial, editingId, onClose, onSaved, onToast
                   onPickPrimary={(m) => setEditing({ ...editing, textModel: m })}
                   onSelectAll={() => selectAllModels('llm-text')}
                   loading={fetchingModels}
+                  feedback={modelFetchResult?.target === 'llm-text' ? modelFetchResult : null}
                 />
               </label>
             </>

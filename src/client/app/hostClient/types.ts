@@ -5,8 +5,10 @@
  */
 
 export type StudioId = 'article' | 'image' | 'headline' | 'marketing' | 'xiaohongshu' | 'graphic'
+import type { ArticleWorkflowState } from '../../../shared/articleWorkflow'
 
 export type CreationStatus = 'draft' | 'queued' | 'archived'
+export type { ArticleWorkflowState } from '../../../shared/articleWorkflow'
 
 /** Client-facing creation record, mirroring the Host's flat projection. */
 export interface CreationRecord {
@@ -206,6 +208,14 @@ export interface WechatDraftInput {
   publishItemId?: string
 }
 
+export interface WechatArticleDraftInput {
+  title: string
+  author?: string
+  digest?: string
+  content: string
+  coverDataUrl: string
+}
+
 export interface WechatStickerInput {
   title: string
   images: ComicPublishImage[]
@@ -354,6 +364,7 @@ export interface GraphicSession {
   storyboard: StoryboardResult | null
   pages: GraphicSessionPage[]
   sessionId: string
+  articleWorkflow: ArticleWorkflowState
 }
 
 export interface AssetStorageStats {
