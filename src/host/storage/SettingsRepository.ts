@@ -1,6 +1,8 @@
 import type Database from 'better-sqlite3'
 import type { Backend, ComfyUiConfig, LlmImageConfig } from '../imagegen/types'
 import type { WechatChannelConfig } from '../publish/WechatPublishService'
+import { randomUUID } from 'node:crypto'
+import { ARTICLE_STYLE_PRESET_LIMIT, ARTICLE_STYLE_PRESET_NAME_LIMIT, ARTICLE_STYLES, type ArticleStyle, type ArticleStylePreset } from '../../shared/articleWorkflow'
 
 const IMAGE_LLM_KEY = 'imagegen.llm'
 const IMAGE_COMFYUI_KEY = 'imagegen.comfyui'
@@ -12,6 +14,7 @@ const BACKUP_POLICY_KEY = 'backup.policy'
 const HOME_CAROUSEL_KEY = 'home.carousel'
 const STORYDIFFUSION_KEY = 'comic.storydiffusion'
 const COMIC_PREFS_KEY = 'comic.prefs'
+const ARTICLE_STYLE_PRESETS_KEY = 'graphic.article-style-presets'
 
 /** 一个公众号账号（多账号管理单元）。appSecret 仅存 Host 侧，前端永远拿不到明文。 */
 export interface WechatAccount {
@@ -75,6 +78,60 @@ function writeJson(db: Database.Database, key: string, value: unknown): void {
  */
 export class SettingsRepository {
   constructor(private readonly db: Database.Database) {}
+
+  listArticleStylePresets(): ArticleStylePreset[] {
+    const value = readJson(this.db, ARTICLE_STYLE_PRESETS_KEY)
+    if (!Array.isArray(value)) return []
+    const presets: ArticleStylePreset[] = []
+    const ids = new Set<string>()
+    for (const item of value) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+      const preset = item as Partial<ArticleStylePreset>
+      if (typeof preset.id !== 'string' || !preset.id.trim() || ids.has(preset.id)) continue
+      if (typeof preset.name !== 'string' || !preset.name.trim()) continue
+      if (typeof preset.style !== 'string' || !Object.hasOwn(ARTICLE_STYLES, preset.style)) continue
+      ids.add(preset.id)
+      presets.push({
+        id: preset.id,
+        name: preset.name.trim().slice(0, ARTICLE_STYLE_PRESET_NAME_LIMIT),
+        style: preset.style as ArticleStyle,
+        styleInstruction: typeof preset.styleInstruction === 'string' ? preset.styleInstruction.slice(0, 4000) : '',
+        createdAt: typeof preset.createdAt === 'string' ? preset.createdAt : '',
+        updatedAt: typeof preset.updatedAt === 'string' ? preset.updatedAt : '',
+      })
+      if (presets.length === ARTICLE_STYLE_PRESET_LIMIT) break
+    }
+    return presets
+  }
+
+  saveArticleStylePreset(input: { id?: string; name: string; style: ArticleStyle; styleInstruction: string }): ArticleStylePreset | null {
+    const presets = this.listArticleStylePresets()
+    const existing = input.id ? presets.find((preset) => preset.id === input.id) : undefined
+    if (input.id && !existing) return null
+    if (!existing && presets.length >= ARTICLE_STYLE_PRESET_LIMIT) return null
+    const now = new Date().toISOString()
+    const next: ArticleStylePreset = {
+      id: existing?.id ?? `article-style-${randomUUID()}`,
+      name: input.name.trim().slice(0, ARTICLE_STYLE_PRESET_NAME_LIMIT),
+      style: input.style,
+      styleInstruction: input.styleInstruction.slice(0, 4000),
+      createdAt: existing?.createdAt || now,
+      updatedAt: now,
+    }
+    const updated = existing
+      ? presets.map((preset) => preset.id === existing.id ? next : preset)
+      : [...presets, next]
+    writeJson(this.db, ARTICLE_STYLE_PRESETS_KEY, updated)
+    return next
+  }
+
+  deleteArticleStylePreset(id: string): boolean {
+    const presets = this.listArticleStylePresets()
+    const updated = presets.filter((preset) => preset.id !== id)
+    if (updated.length === presets.length) return false
+    writeJson(this.db, ARTICLE_STYLE_PRESETS_KEY, updated)
+    return true
+  }
 
   getLlmImageConfig(): LlmImageConfig | null {
     const value = readJson(this.db, IMAGE_LLM_KEY) as Partial<LlmImageConfig> | undefined

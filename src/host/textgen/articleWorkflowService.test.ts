@@ -9,6 +9,9 @@ describe('公众号长文阶段输入与提示词', () => {
     const prompt = articleStagePrompts(input)
     expect(prompt.system).toContain('温暖自然')
     expect(prompt.user).toContain('匿名虚构素材')
+    const cited = articleStagePrompts(input, [{ id: 'reference-1', title: '虚构报告', url: '', excerpt: '报告摘录' }])
+    expect(cited.user).toContain('报告摘录')
+    expect(cited.system).toContain('【来源 1】')
   })
 
   it.each([

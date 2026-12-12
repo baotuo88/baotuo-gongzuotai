@@ -4,7 +4,30 @@
 
 import { apiFetch } from './client'
 import type { GraphicSession, GraphicSessionPage, StoryboardResult } from './types'
-import { parseArticleWorkflow, type ArticleStyle } from '../../../shared/articleWorkflow'
+import { parseArticleWorkflow, type ArticleStyle, type ArticleStylePreset } from '../../../shared/articleWorkflow'
+
+export async function listGraphicArticleStylePresets(): Promise<ArticleStylePreset[]> {
+  const data = await apiFetch<{ presets: ArticleStylePreset[] }>('.graphic.article-styles')
+  return data.presets
+}
+
+export async function saveGraphicArticleStylePreset(input: {
+  id?: string; name: string; style: ArticleStyle; styleInstruction: string
+}): Promise<{ preset: ArticleStylePreset; presets: ArticleStylePreset[] }> {
+  const { id, ...values } = input
+  const data = await apiFetch<{ preset: ArticleStylePreset; presets: ArticleStylePreset[] }>(
+    '.graphic.article-styles',
+    { method: id ? 'PUT' : 'POST', body: JSON.stringify(id ? { id, ...values } : values) },
+  )
+  return data
+}
+
+export async function deleteGraphicArticleStylePreset(id: string): Promise<ArticleStylePreset[]> {
+  const data = await apiFetch<{ presets: ArticleStylePreset[] }>('.graphic.article-styles', {
+    method: 'DELETE', body: JSON.stringify({ id }),
+  })
+  return data.presets
+}
 
 export async function generateGraphicArticleStage(input: {
   stage: number; topic: string; sourceText: string; previousDrafts: string[]; backendId: string; model?: string

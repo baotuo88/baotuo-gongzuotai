@@ -13,6 +13,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   generateStoryboard,
   generateGraphicArticleStage,
+  listGraphicArticleStylePresets,
+  saveGraphicArticleStylePreset,
+  deleteGraphicArticleStylePreset,
   createCreation,
   enqueueImages,
   listBackends,
@@ -25,6 +28,7 @@ import {
   suggestInspirations,
   type Backend,
   type ArticleWorkflowState,
+  type GraphicSession,
   type StoryboardResult,
   type StoryboardPage,
 } from '../hostClient'
@@ -34,7 +38,9 @@ import { buildPageTaskMap, extractAssetId } from './graphicRecover'
 import { extractImageFilesFromClipboard, readImageAsDataUrl } from '../pasteImages'
 import { GraphicPublishModal } from './GraphicPublishModal'
 import { ArticleDraftModal } from './ArticleDraftModal'
-import { ARTICLE_DRAFT_LIMIT, ARTICLE_STYLES, ARTICLE_WORKFLOW_STAGES, confirmArticleStage, editArticleStage, emptyArticleWorkflow, inspectArticle, invalidateArticleWorkflow } from '../../../shared/articleWorkflow'
+import { ArticleSourcesEditor, ArticleParagraphChecks } from './ArticleEvidenceEditor'
+import { articleWithSourceReferences, getArticleParagraphReviews } from '../../../shared/articleEvidence'
+import { ARTICLE_DRAFT_LIMIT, ARTICLE_STYLES, ARTICLE_STYLE_PRESET_LIMIT, ARTICLE_VERSION_LIMIT, ARTICLE_WORKFLOW_STAGES, confirmArticleStage, deleteArticleVersion, editArticleStage, emptyArticleWorkflow, inspectArticle, invalidateArticleWorkflow, restoreArticleVersion, saveArticleVersion, type ArticleStylePreset } from '../../../shared/articleWorkflow'
 
 interface Toast {
   (message: string, tone?: 'info' | 'success' | 'warning'): void
@@ -107,6 +113,13 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
   const [imagePick, setImagePick] = useState('')
   const [breaking, setBreaking] = useState(false)
   const [articleWorkflow, setArticleWorkflow] = useState<ArticleWorkflowState>(emptyArticleWorkflow)
+  const [articleVersionName, setArticleVersionName] = useState('')
+  const [articleCompareIds, setArticleCompareIds] = useState({ left: '', right: '' })
+  const [articleStylePresets, setArticleStylePresets] = useState<ArticleStylePreset[]>([])
+  const [selectedArticleStylePresetId, setSelectedArticleStylePresetId] = useState('')
+  const [articleStylePresetName, setArticleStylePresetName] = useState('')
+  const [articleStylePresetError, setArticleStylePresetError] = useState('')
+  const [articleStylePresetBusy, setArticleStylePresetBusy] = useState(false)
   const [articleGenerating, setArticleGenerating] = useState(false)
   const [articleSaveState, setArticleSaveState] = useState<'saved' | 'saving' | 'failed'>('saved')
   const articleAbortRef = useRef<AbortController | null>(null)
@@ -127,6 +140,13 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const restoredTextPickRef = useRef('')
   const restoredImagePickRef = useRef('')
+  const pendingSaveRef = useRef<Promise<void>>(Promise.resolve())
+  const saveRevisionRef = useRef(0)
+  const persistSession = useCallback((session: GraphicSession) => {
+    const queued = pendingSaveRef.current.catch(() => {}).then(() => saveGraphicSession(session))
+    pendingSaveRef.current = queued
+    return queued
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -147,6 +167,19 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
     }
   }, [])
 
+  useEffect(() => {
+    let cancelled = false
+    listGraphicArticleStylePresets().then((presets) => {
+      if (!cancelled) {
+        setArticleStylePresets(presets)
+        setArticleStylePresetError('')
+      }
+    }).catch((cause) => {
+      if (!cancelled) setArticleStylePresetError(cause instanceof Error ? cause.message : '风格预设加载失败')
+    })
+    return () => { cancelled = true }
+  }, [])
+
   // 统一合并「恢复的 pick」与「已加载的后端列表」，消除两个异步操作（加载后端 /
   // 恢复会话）完成顺序不定带来的竞态：无论谁先完成，最终 pick 都是「恢复值（若
   // 其后端仍存在）否则回退到第一个后端」，且用户之后手动改选不会被覆盖。
@@ -165,10 +198,12 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => {
     if (!loaded) return
+    const saveRevision = ++saveRevisionRef.current
+    setArticleSaveState('saving')
     if (saveTimer.current) clearTimeout(saveTimer.current)
     saveTimer.current = setTimeout(() => {
       setArticleSaveState('saving')
-      saveGraphicSession({
+      persistSession({
         sourceText,
         topic,
         pageCount,
@@ -178,12 +213,16 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
         pages: pages.map((p) => ({ page: p.page, assetId: p.assetId, error: p.error })),
         sessionId,
         articleWorkflow,
-      }).then(() => setArticleSaveState('saved')).catch(() => setArticleSaveState('failed'))
+      }).then(() => {
+        if (saveRevision === saveRevisionRef.current) setArticleSaveState('saved')
+      }).catch(() => {
+        if (saveRevision === saveRevisionRef.current) setArticleSaveState('failed')
+      })
     }, 300)
     return () => {
       if (saveTimer.current) clearTimeout(saveTimer.current)
     }
-  }, [loaded, sourceText, topic, pageCount, textPick, imagePick, storyboard, pages, sessionId, articleWorkflow])
+  }, [loaded, sourceText, topic, pageCount, textPick, imagePick, storyboard, pages, sessionId, articleWorkflow, persistSession])
 
   useEffect(() => () => articleAbortRef.current?.abort(), [])
 
@@ -339,6 +378,7 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
   }
 
   const generateArticleStage = async () => {
+    if (!loaded || articleGenerating) return
     if (!sourceText.trim() || !topic.trim()) { onToast('请填写主题并提供素材，再开始长文工作流', 'warning'); return }
     if (!textBackend?.id) { onToast('请先选择文字模型', 'warning'); return }
     setArticleGenerating(true)
@@ -347,7 +387,8 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
     const revision = articleRevisionRef.current
     try {
       const stage = articleWorkflow.stage
-      await saveGraphicSession({
+      if (saveTimer.current) clearTimeout(saveTimer.current)
+      await persistSession({
         sourceText, topic, pageCount, textPick, imagePick, storyboard,
         pages: pages.map((page) => ({ page: page.page, assetId: page.assetId, error: page.error })),
         sessionId, articleWorkflow,
@@ -360,10 +401,12 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
         style: articleWorkflow.style,
         styleInstruction: articleWorkflow.styleInstruction,
       }, controller.signal)
-      if (revision !== articleRevisionRef.current) return
+      if (controller.signal.aborted || revision !== articleRevisionRef.current) return
       setArticleWorkflow((current) => editArticleStage(current, stage, text))
       onToast(`${ARTICLE_WORKFLOW_STAGES[stage]}已生成，请核对并编辑`, 'success')
-    } catch (cause) { onToast(cause instanceof Error ? cause.message : '阶段生成失败', 'warning') }
+    } catch (cause) {
+      onToast(controller.signal.aborted ? '已取消本阶段生成' : cause instanceof Error ? cause.message : '阶段生成失败', controller.signal.aborted ? 'info' : 'warning')
+    }
     finally { if (articleAbortRef.current === controller) articleAbortRef.current = null; setArticleGenerating(false) }
   }
 
@@ -377,7 +420,8 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
     articleRevisionRef.current += 1
     articleAbortRef.current?.abort()
     setSourceText(value)
-    setArticleWorkflow(invalidateArticleWorkflow)
+    setArticleWorkflow((current) => ({ ...invalidateArticleWorkflow(current), versions: [] }))
+    setArticleCompareIds({ left: '', right: '' })
   }
 
   const updateTopic = (value: string) => {
@@ -385,14 +429,15 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
     articleRevisionRef.current += 1
     articleAbortRef.current?.abort()
     setTopic(value)
-    setArticleWorkflow(invalidateArticleWorkflow)
+    setArticleWorkflow((current) => ({ ...invalidateArticleWorkflow(current), versions: [] }))
+    setArticleCompareIds({ left: '', right: '' })
   }
 
   const exportFinalArticle = () => {
     const text = articleWorkflow.drafts[7]?.trim()
     if (!text || !articleWorkflow.approved[7]) return
     const title = (topic.trim() || '公众号文章').replace(/[\\/:*?"<>|]/g, '_').slice(0, 60)
-    const url = URL.createObjectURL(new Blob([`# ${title}\n\n${text}\n`], { type: 'text/markdown;charset=utf-8' }))
+    const url = URL.createObjectURL(new Blob([`# ${title}\n\n${articleWithSourceReferences(text, articleWorkflow.sources)}\n`], { type: 'text/markdown;charset=utf-8' }))
     const anchor = document.createElement('a')
     anchor.href = url
     anchor.download = `${title}.md`
@@ -404,15 +449,131 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
   const copyFinalArticle = async () => {
     const text = articleWorkflow.drafts[7]?.trim()
     if (!text || !articleWorkflow.approved[7]) return
-    try { await navigator.clipboard.writeText(text); onToast('已复制润色后的文章', 'success') }
+    try { await navigator.clipboard.writeText(articleWithSourceReferences(text, articleWorkflow.sources)); onToast('已复制润色后的文章', 'success') }
     catch { onToast('复制失败，请检查浏览器剪贴板权限', 'warning') }
+  }
+
+  const exportArticleReview = () => {
+    const article = articleWorkflow.drafts[7]?.trim()
+    if (!article) return
+    const reviews = getArticleParagraphReviews(article, articleWorkflow.paragraphReviews, articleWorkflow.sources)
+    const report = {
+      format: 'paipiange-article-review',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      topic,
+      article,
+      sources: articleWorkflow.sources,
+      paragraphReviews: reviews,
+    }
+    const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json;charset=utf-8' }))
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = `${(topic.trim() || '公众号文章').replace(/[\\/:*?"<>|]/g, '_').slice(0, 60)}-核验记录.json`
+    anchor.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    onToast('已导出文章来源与人工核验记录', 'success')
+  }
+
+  const saveCurrentArticleVersion = () => {
+    if (articleWorkflow.versions.length >= ARTICLE_VERSION_LIMIT) {
+      onToast(`最多保留 ${ARTICLE_VERSION_LIMIT} 个版本，请先删除旧稿`, 'warning')
+      return
+    }
+    const now = new Date()
+    const version = {
+      id: globalThis.crypto?.randomUUID?.() ?? `article-${now.getTime()}-${Math.random().toString(36).slice(2)}`,
+      name: articleVersionName.trim() || `版本 ${now.toLocaleString('zh-CN', { hour12: false })}`,
+      createdAt: now.toISOString(),
+    }
+    const next = saveArticleVersion(articleWorkflow, version)
+    if (next === articleWorkflow) {
+      onToast('请先确认当前润色稿，再保存版本', 'warning')
+      return
+    }
+    setArticleWorkflow(next)
+    setArticleVersionName('')
+    onToast(`已保存版本「${version.name}」`, 'success')
+  }
+
+  const selectedArticleStylePreset = articleStylePresets.find((preset) => preset.id === selectedArticleStylePresetId)
+
+  const applyArticleStylePreset = () => {
+    if (!selectedArticleStylePreset) return
+    articleRevisionRef.current += 1
+    articleAbortRef.current?.abort()
+    setArticleWorkflow((current) => ({
+      ...invalidateArticleWorkflow(current),
+      style: selectedArticleStylePreset.style,
+      styleInstruction: selectedArticleStylePreset.styleInstruction,
+    }))
+    onToast(`已套用「${selectedArticleStylePreset.name}」，相关阶段需重新确认`, 'info')
+  }
+
+  const persistArticleStylePreset = async (updateSelected: boolean) => {
+    if (updateSelected && !selectedArticleStylePreset) return
+    const name = articleStylePresetName.trim()
+    if (!name) {
+      onToast('请先填写风格预设名称', 'warning')
+      return
+    }
+    setArticleStylePresetBusy(true)
+    try {
+      const result = await saveGraphicArticleStylePreset({
+        ...(updateSelected ? { id: selectedArticleStylePreset?.id } : {}),
+        name,
+        style: articleWorkflow.style,
+        styleInstruction: articleWorkflow.styleInstruction,
+      })
+      setArticleStylePresets(result.presets)
+      setSelectedArticleStylePresetId(result.preset.id)
+      setArticleStylePresetName(result.preset.name)
+      setArticleStylePresetError('')
+      onToast(updateSelected ? '风格预设已更新' : `已保存风格预设「${result.preset.name}」`, 'success')
+    } catch (cause) {
+      onToast(cause instanceof Error ? cause.message : '风格预设保存失败', 'warning')
+    } finally {
+      setArticleStylePresetBusy(false)
+    }
+  }
+
+  const removeArticleStylePreset = async () => {
+    if (!selectedArticleStylePreset) return
+    if (!window.confirm(`确定删除风格预设「${selectedArticleStylePreset.name}」？`)) return
+    setArticleStylePresetBusy(true)
+    try {
+      const presets = await deleteGraphicArticleStylePreset(selectedArticleStylePreset.id)
+      setArticleStylePresets(presets)
+      setSelectedArticleStylePresetId('')
+      setArticleStylePresetName('')
+      setArticleStylePresetError('')
+      onToast('风格预设已删除', 'info')
+    } catch (cause) {
+      onToast(cause instanceof Error ? cause.message : '风格预设删除失败', 'warning')
+    } finally {
+      setArticleStylePresetBusy(false)
+    }
+  }
+
+  const restoreSavedArticleVersion = (id: string) => {
+    articleRevisionRef.current += 1
+    articleAbortRef.current?.abort()
+    setArticleWorkflow((current) => restoreArticleVersion(current, id))
+    onToast('已载入历史稿；请重新确认后再导出或同步', 'info')
+  }
+
+  const removeSavedArticleVersion = (id: string, name: string) => {
+    if (!window.confirm(`确定删除版本「${name}」？删除后无法恢复。`)) return
+    setArticleWorkflow((current) => deleteArticleVersion(current, id))
+    setArticleCompareIds((current) => ({ left: current.left === id ? '' : current.left, right: current.right === id ? '' : current.right }))
+    onToast(`已删除版本「${name}」`, 'info')
   }
 
   const saveFinalArticle = async () => {
     const content = articleWorkflow.drafts[7]?.trim()
     if (!content || !articleWorkflow.approved[7]) return
     try {
-      await createCreation({ studio: 'article', title: topic.trim() || '公众号文章', topic: topic.trim(), content, style: 'clear', requirement: '九阶段公众号长文工作流成稿', status: 'draft' })
+      await createCreation({ studio: 'article', title: topic.trim() || '公众号文章', topic: topic.trim(), content: articleWithSourceReferences(content, articleWorkflow.sources), style: articleWorkflow.style, requirement: '九阶段公众号长文工作流成稿', status: 'draft' })
       onToast('文章已保存到作品库草稿', 'success')
     } catch (cause) { onToast(cause instanceof Error ? cause.message : '保存作品失败', 'warning') }
   }
@@ -536,27 +697,97 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
         <div className="pa-graphic-section-head"><h2 id="pa-article-workflow-title">公众号长文工作流</h2><span className="pa-graphic-done">阶段 {articleWorkflow.stage + 1}/9 · {articleWorkflow.approved.filter(Boolean).length} 已确认</span></div>
         <p>按选题、读者、观点、大纲、标题、开篇、正文、润色、发布检查逐步协作；每步都需人工确认。模型输出不是事实核验或合规结论。</p>
         <div className="pa-graphic-article-steps" aria-label="长文创作阶段">
-          {ARTICLE_WORKFLOW_STAGES.map((name, index) => <button type="button" key={name} data-current={index === articleWorkflow.stage} data-approved={articleWorkflow.approved[index]} data-stale={articleWorkflow.stale[index]} aria-current={index === articleWorkflow.stage ? 'step' : undefined} disabled={index > articleWorkflow.stage && !articleWorkflow.approved.slice(0, index).every(Boolean)} onClick={() => setArticleWorkflow((current) => ({ ...current, stage: index }))}>{index + 1}. {name}{articleWorkflow.approved[index] ? ' ✓' : articleWorkflow.stale[index] ? ' · 待重审' : ''}</button>)}
+          {ARTICLE_WORKFLOW_STAGES.map((name, index) => <button type="button" key={name} data-current={index === articleWorkflow.stage} data-approved={articleWorkflow.approved[index]} data-stale={articleWorkflow.stale[index]} aria-current={index === articleWorkflow.stage ? 'step' : undefined} disabled={articleGenerating || !loaded || (index > articleWorkflow.stage && !articleWorkflow.approved.slice(0, index).every(Boolean))} onClick={() => setArticleWorkflow((current) => ({ ...current, stage: index }))}>{index + 1}. {name}{articleWorkflow.approved[index] ? ' ✓' : articleWorkflow.stale[index] ? ' · 待重审' : ''}</button>)}
         </div>
         <div className="pa-graphic-article-options">
           <label className="pa-field"><span>文章风格</span><select disabled={articleGenerating} value={articleWorkflow.style} onChange={(event) => { articleRevisionRef.current += 1; articleAbortRef.current?.abort(); setArticleWorkflow((current) => ({ ...invalidateArticleWorkflow(current), style: event.target.value as ArticleWorkflowState['style'] })) }}>{Object.entries(ARTICLE_STYLES).map(([id, style]) => <option key={id} value={id}>{style.label}</option>)}</select></label>
           <label className="pa-field"><span>自定义风格要求</span><input disabled={articleGenerating} maxLength={4000} value={articleWorkflow.styleInstruction} onChange={(event) => { articleRevisionRef.current += 1; articleAbortRef.current?.abort(); setArticleWorkflow((current) => ({ ...invalidateArticleWorkflow(current), styleInstruction: event.target.value })) }} placeholder="例如：句子简洁、面向初学者" /></label>
         </div>
+        <div className="pa-graphic-article-style-library" aria-label="可复用文章风格">
+          <div className="pa-graphic-section-head"><h3>可复用风格</h3><span>{articleStylePresets.length}/{ARTICLE_STYLE_PRESET_LIMIT}</span></div>
+          {articleStylePresetError && <p className="pa-graphic-article-warning" role="status">风格库加载失败：{articleStylePresetError}</p>}
+          <div className="pa-graphic-article-style-library__controls">
+            <label className="pa-field"><span>已保存风格</span><select disabled={articleStylePresetBusy || articleStylePresets.length === 0} value={selectedArticleStylePresetId} onChange={(event) => {
+              const id = event.target.value
+              setSelectedArticleStylePresetId(id)
+              const preset = articleStylePresets.find((item) => item.id === id)
+              if (preset) setArticleStylePresetName(preset.name)
+            }}><option value="">选择一个预设</option>{articleStylePresets.map((preset) => <option key={preset.id} value={preset.id}>{preset.name} · {ARTICLE_STYLES[preset.style].label}</option>)}</select></label>
+            <button type="button" className="pa-secondary-button" onClick={applyArticleStylePreset} disabled={!selectedArticleStylePreset || articleGenerating || articleStylePresetBusy}>套用</button>
+          </div>
+          <div className="pa-graphic-article-style-library__save">
+            <label className="pa-field"><span>{selectedArticleStylePreset ? '预设名称' : '新预设名称'}</span><input maxLength={80} value={articleStylePresetName} onChange={(event) => setArticleStylePresetName(event.target.value)} placeholder="例如：品牌故事风格" /></label>
+            <div className="pa-graphic-article-style-library__actions">
+              <button type="button" className="pa-secondary-button" onClick={() => void persistArticleStylePreset(false)} disabled={articleStylePresetBusy || articleStylePresets.length >= ARTICLE_STYLE_PRESET_LIMIT || !articleStylePresetName.trim()}>另存为新预设</button>
+              <button type="button" className="pa-secondary-button" onClick={() => void persistArticleStylePreset(true)} disabled={articleStylePresetBusy || !selectedArticleStylePreset || !articleStylePresetName.trim()}>更新所选预设</button>
+              <button type="button" className="pa-secondary-button" onClick={() => void removeArticleStylePreset()} disabled={articleStylePresetBusy || !selectedArticleStylePreset}>删除</button>
+            </div>
+          </div>
+          <small>预设保存在服务端设置中，可用于后续文章。套用后，已有阶段需要重新确认。</small>
+        </div>
+        <ArticleSourcesEditor sources={articleWorkflow.sources} disabled={articleGenerating || !loaded} onChange={(sources) => {
+          articleRevisionRef.current += 1
+          setArticleWorkflow((current) => ({ ...invalidateArticleWorkflow(current), sources }))
+          onToast('文章来源已更新，请重新确认相关阶段', 'info')
+        }} />
         <label className="pa-field"><span>{ARTICLE_WORKFLOW_STAGES[articleWorkflow.stage]}（可编辑，确认后进入下一步；最多 {ARTICLE_DRAFT_LIMIT} 字）</span><textarea disabled={articleGenerating} rows={8} maxLength={ARTICLE_DRAFT_LIMIT} value={articleWorkflow.drafts[articleWorkflow.stage] ?? ''} onChange={(event) => setArticleWorkflow((current) => editArticleStage(current, current.stage, event.target.value))} placeholder="生成结果会出现在这里，你也可以直接编写或修改。" /></label>
         {articleWorkflow.stale[articleWorkflow.stage] && <p className="pa-graphic-article-warning">前序内容已修改，本阶段为旧稿；请重新生成或人工更新并确认。</p>}
         {articleWorkflow.stage === 8 && articleWorkflow.drafts[7] && (() => { const check = inspectArticle(articleWorkflow.drafts[7]); return <div className="pa-graphic-article-check" aria-live="polite"><strong>本地写作检查 · {check.characters} 字</strong>{check.checks.map((item) => <span key={item.id} data-status={item.status}><b>{item.label} · {item.status === 'pass' ? '通过规则检查' : item.status === 'warning' ? '建议处理' : '需人工检查'}</b>：{item.detail}</span>)}</div> })()}
+        {articleWorkflow.stage === 8 && articleWorkflow.drafts[7] && <ArticleParagraphChecks
+          text={articleWorkflow.drafts[7]}
+          sources={articleWorkflow.sources}
+          reviews={articleWorkflow.paragraphReviews}
+          disabled={articleGenerating || !loaded}
+          onChange={(paragraphReviews) => setArticleWorkflow((current) => ({
+            ...current, paragraphReviews, approved: current.approved.map((approved, index) => index === 8 ? false : approved),
+          }))}
+        />}
         <div className="pa-graphic-article-actions">
-          <button type="button" className="pa-primary-button" onClick={() => void generateArticleStage()} disabled={articleGenerating || articleWorkflow.approved[articleWorkflow.stage]}><Sparkle aria-hidden="true" size={16} weight="fill" />{articleGenerating ? '生成中…' : articleWorkflow.drafts[articleWorkflow.stage] ? '重新生成本阶段' : '生成本阶段'}</button>
+          <button type="button" className="pa-primary-button" onClick={() => void generateArticleStage()} disabled={!loaded || articleGenerating || articleWorkflow.approved[articleWorkflow.stage]}><Sparkle aria-hidden="true" size={16} weight="fill" />{articleGenerating ? '生成中…' : articleWorkflow.drafts[articleWorkflow.stage] ? '重新生成本阶段' : '生成本阶段'}</button>
           {articleGenerating && <button type="button" className="pa-secondary-button" onClick={() => articleAbortRef.current?.abort()}>取消生成</button>}
           <button type="button" className="pa-secondary-button" onClick={approveArticleStage} disabled={!articleWorkflow.drafts[articleWorkflow.stage]?.trim() || articleWorkflow.approved[articleWorkflow.stage] || articleWorkflow.stale[articleWorkflow.stage] || articleGenerating || articleWorkflow.approved.slice(0, articleWorkflow.stage).some((approved) => !approved)}>{articleWorkflow.stage === 8 ? '确认完成' : '确认并进入下一阶段'}</button>
+          {articleWorkflow.stage === 8 && articleWorkflow.drafts[7] && <button type="button" className="pa-secondary-button" onClick={exportArticleReview}>导出核验记录</button>}
           {articleWorkflow.approved[7] && <>
             <button type="button" className="pa-secondary-button" onClick={() => void copyFinalArticle()}>复制润色稿</button>
             <button type="button" className="pa-secondary-button" onClick={exportFinalArticle}>导出 Markdown</button>
+            <button type="button" className="pa-secondary-button" onClick={saveCurrentArticleVersion} disabled={articleWorkflow.versions.length >= ARTICLE_VERSION_LIMIT}>保存文章版本</button>
             <button type="button" className="pa-secondary-button" onClick={() => void saveFinalArticle()}>保存到作品库</button>
             <button type="button" className="pa-primary-button" onClick={() => setPublishingArticle(true)}>同步长文到公众号草稿</button>
           </>}
           <span role="status" className="pa-graphic-save-state" data-state={articleSaveState}>{articleSaveState === 'saving' ? '正在保存…' : articleSaveState === 'failed' ? '保存失败，请稍后重试' : '草稿已保存'}</span>
         </div>
+        {articleWorkflow.approved[7] && !articleWorkflow.stale[7] && <div className="pa-graphic-article-version-save">
+          <label className="pa-field"><span>版本名称（可选）</span><input maxLength={80} value={articleVersionName} onChange={(event) => setArticleVersionName(event.target.value)} placeholder="例如：品牌故事版 / 精简版" /></label>
+          <span>已保存 {articleWorkflow.versions.length}/{ARTICLE_VERSION_LIMIT} 个版本；只保存在当前公众号草稿中，已满时请先删除旧稿。</span>
+        </div>}
+        {articleWorkflow.versions.length > 0 && <section className="pa-graphic-article-versions" aria-label="文章历史版本">
+          <div className="pa-graphic-section-head"><h3>文章版本</h3><span>{articleWorkflow.versions.length} 个已确认版本</span></div>
+          <div className="pa-graphic-article-version-list">
+            {articleWorkflow.versions.map((version) => <article className="pa-graphic-article-version" key={version.id}>
+              <div><strong>{version.name}</strong><span>{version.createdAt ? new Date(version.createdAt).toLocaleString('zh-CN') : '时间未知'} · {version.content.length} 字 · {ARTICLE_STYLES[version.style].label}</span></div>
+              <div className="pa-graphic-article-version-actions">
+                <button type="button" className="pa-secondary-button" disabled={articleGenerating} onClick={() => restoreSavedArticleVersion(version.id)}>载入并复核</button>
+                <button type="button" className="pa-secondary-button" onClick={() => removeSavedArticleVersion(version.id, version.name)}>删除</button>
+              </div>
+            </article>)}
+          </div>
+          {articleWorkflow.versions.length >= 2 && (() => {
+            const leftId = articleCompareIds.left || articleWorkflow.versions[0]?.id || ''
+            const rightId = articleCompareIds.right || articleWorkflow.versions[1]?.id || articleWorkflow.versions[0]?.id || ''
+            const left = articleWorkflow.versions.find((version) => version.id === leftId)
+            const right = articleWorkflow.versions.find((version) => version.id === rightId)
+            return <div className="pa-graphic-article-compare">
+              <div className="pa-graphic-section-head"><h3>并排比较</h3><span>对比保存稿；载入后需重新确认</span></div>
+              <div className="pa-graphic-article-compare-pickers">
+                <label className="pa-field"><span>左侧版本</span><select value={leftId} onChange={(event) => setArticleCompareIds((current) => ({ ...current, left: event.target.value }))}>{articleWorkflow.versions.map((version) => <option key={version.id} value={version.id}>{version.name}</option>)}</select></label>
+                <label className="pa-field"><span>右侧版本</span><select value={rightId} onChange={(event) => setArticleCompareIds((current) => ({ ...current, right: event.target.value }))}>{articleWorkflow.versions.map((version) => <option key={version.id} value={version.id}>{version.name}</option>)}</select></label>
+              </div>
+              <div className="pa-graphic-article-compare-columns">
+                {[left, right].map((version, index) => <article key={`${index}-${version?.id ?? 'empty'}`}><h4>{version?.name ?? '版本'}</h4><pre>{version?.content ?? ''}</pre></article>)}
+              </div>
+            </div>
+          })()}
+        </section>}
       </section>
 
       <div className="pa-graphic-layout">
@@ -727,7 +958,7 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
       {publishingArticle && articleWorkflow.approved[7] && !articleWorkflow.stale[7] && (
         <ArticleDraftModal
           title={topic || '公众号文章'}
-          content={articleWorkflow.drafts[7]}
+          content={articleWithSourceReferences(articleWorkflow.drafts[7], articleWorkflow.sources)}
           onClose={() => setPublishingArticle(false)}
           onToast={onToast}
         />

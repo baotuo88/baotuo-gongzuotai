@@ -189,4 +189,32 @@ describe('SettingsRepository', () => {
     })
     storage.close()
   })
+
+  it('persists reusable article style presets with bounded input and update/delete support', async () => {
+    const storage = await openTemporaryStorage()
+    const repo = new SettingsRepository(storage.db)
+
+    expect(repo.listArticleStylePresets()).toEqual([])
+    const created = repo.saveArticleStylePreset({
+      name: '  品牌叙事  ',
+      style: 'warm',
+      styleInstruction: '多用具体场景，避免夸张承诺。',
+    })
+    expect(created).toMatchObject({ name: '品牌叙事', style: 'warm', styleInstruction: '多用具体场景，避免夸张承诺。' })
+    expect(repo.listArticleStylePresets()).toEqual([created])
+
+    const updated = repo.saveArticleStylePreset({
+      id: created!.id,
+      name: '专业科普',
+      style: 'clear',
+      styleInstruction: '先解释术语，再给出例子。',
+    })
+    expect(updated).toMatchObject({ id: created!.id, name: '专业科普', style: 'clear' })
+    expect(updated?.createdAt).toBe(created?.createdAt)
+    expect(repo.saveArticleStylePreset({ id: 'missing', name: '不存在', style: 'clear', styleInstruction: '' })).toBeNull()
+    expect(repo.deleteArticleStylePreset(created!.id)).toBe(true)
+    expect(repo.deleteArticleStylePreset(created!.id)).toBe(false)
+    expect(repo.listArticleStylePresets()).toEqual([])
+    storage.close()
+  })
 })
