@@ -29,12 +29,12 @@ describe('article style preset storage', () => {
   it('persists, updates and removes reusable presets without a database migration', () => {
     const db = createSettingsDatabase()
     const settings = new SettingsRepository(db as never)
-    const created = settings.saveArticleStylePreset({ name: ' 品牌风格 ', style: 'warm', styleInstruction: '温暖但不夸张' })
-    expect(created?.name).toBe('品牌风格')
+    const created = settings.saveArticleStylePreset({ name: ' 品牌风格 ', style: 'warm', styleInstruction: '温暖但不夸张', archetype: 'narrative', length: 'concise' })
+    expect(created).toMatchObject({ name: '品牌风格', archetype: 'narrative', length: 'concise' })
     expect(settings.listArticleStylePresets()).toEqual([created])
 
     const updated = settings.saveArticleStylePreset({ id: created!.id, name: '专业风格', style: 'clear', styleInstruction: '先解释概念' })
-    expect(updated).toMatchObject({ id: created!.id, name: '专业风格', style: 'clear' })
+    expect(updated).toMatchObject({ id: created!.id, name: '专业风格', style: 'clear', archetype: 'narrative', length: 'concise' })
     expect(updated?.createdAt).toBe(created?.createdAt)
     expect(settings.saveArticleStylePreset({ id: 'missing', name: '不存在', style: 'clear', styleInstruction: '' })).toBeNull()
 

@@ -160,7 +160,7 @@ export class OpenAICompatImageProvider implements ImageGenProvider {
   }
 }
 
-function validateImage(data: Buffer, contentType?: string): GeneratedImage {
+export function validateImage(data: Buffer, contentType?: string): GeneratedImage {
   if (!data.length || data.length > MAX_IMAGE_BYTES) throw new ImageProviderError('Image API 图片为空或超过 20MB')
   let mimeType: string | undefined
   if (data.length >= 33 && data.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) && data.toString('ascii', 12, 16) === 'IHDR') mimeType = 'image/png'

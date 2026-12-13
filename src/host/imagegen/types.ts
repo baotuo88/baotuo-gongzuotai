@@ -67,6 +67,7 @@ export interface LlmImageConfig {
   baseUrl: string
   apiKey: string
   model: string
+  protocol?: 'openai' | 'muse2api'
 }
 
 /**
@@ -131,6 +132,8 @@ export interface TtsBackendConfig {
 export interface LlmBackendConfig {
   baseUrl: string
   apiKey: string
+  /** Optional async-task protocol provided by a self-hosted Muse2API gateway. */
+  protocol?: 'openai' | 'muse2api'
   /** Non-secret indicator set on redacted projections so UI knows whether an API key is stored. */
   hasApiKey?: boolean
   model: string

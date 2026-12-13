@@ -59,12 +59,14 @@ describe('GraphicSessionRepository (single-row session)', () => {
     const storage = await openTemporaryStorage()
     const repo = new GraphicSessionRepository(storage.db)
     repo.save({ sourceText: 'a', topic: '', pageCount: 4, textPick: '', imagePick: '', storyboardJson: null, pagesJson: '[]', sessionId: 's1' })
+    const firstUpdatedAt = repo.get()!.updatedAt
     repo.save({ sourceText: 'b', topic: 't2', pageCount: 6, textPick: 'x', imagePick: 'y', storyboardJson: '{}', pagesJson: '[{"page":{}}]', sessionId: 's2' })
     const got = repo.get()
     expect(got!.sourceText).toBe('b')
     expect(got!.topic).toBe('t2')
     expect(got!.pageCount).toBe(6)
     expect(got!.sessionId).toBe('s2')
+    expect(got!.updatedAt).not.toBe(firstUpdatedAt)
     storage.close()
   })
 

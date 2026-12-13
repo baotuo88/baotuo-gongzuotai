@@ -2,9 +2,9 @@
  * Graphic studio (公众号) APIs: storyboard 拆页 + backend-persisted session.
  */
 
-import { apiFetch } from './client'
+import { apiFetch, apiFetchBlob } from './client'
 import type { GraphicSession, GraphicSessionPage, StoryboardResult } from './types'
-import { parseArticleWorkflow, type ArticleStyle, type ArticleStylePreset } from '../../../shared/articleWorkflow'
+import { parseArticleWorkflow, type ArticleArchetype, type ArticleLength, type ArticleStyle, type ArticleStylePreset } from '../../../shared/articleWorkflow'
 
 export async function listGraphicArticleStylePresets(): Promise<ArticleStylePreset[]> {
   const data = await apiFetch<{ presets: ArticleStylePreset[] }>('.graphic.article-styles')
@@ -12,7 +12,7 @@ export async function listGraphicArticleStylePresets(): Promise<ArticleStylePres
 }
 
 export async function saveGraphicArticleStylePreset(input: {
-  id?: string; name: string; style: ArticleStyle; styleInstruction: string
+  id?: string; name: string; style: ArticleStyle; styleInstruction: string; length: ArticleLength; archetype: ArticleArchetype
 }): Promise<{ preset: ArticleStylePreset; presets: ArticleStylePreset[] }> {
   const { id, ...values } = input
   const data = await apiFetch<{ preset: ArticleStylePreset; presets: ArticleStylePreset[] }>(
@@ -31,10 +31,24 @@ export async function deleteGraphicArticleStylePreset(id: string): Promise<Artic
 
 export async function generateGraphicArticleStage(input: {
   stage: number; topic: string; sourceText: string; previousDrafts: string[]; backendId: string; model?: string
-  style: ArticleStyle; styleInstruction: string
+  style: ArticleStyle; styleInstruction: string; length: ArticleLength; archetype: ArticleArchetype
 }, signal?: AbortSignal): Promise<string> {
   const data = await apiFetch<{ text: string }>('.graphic.article-stage', { method: 'POST', body: JSON.stringify(input), signal })
   return data.text
+}
+
+export async function compareGraphicArticleStyles(input: {
+  stage: 7; topic: string; sourceText: string; previousDrafts: string[]; backendId: string; model?: string
+  style: ArticleStyle; styleInstruction: string; length: ArticleLength; archetype: ArticleArchetype; styles: ArticleStyle[]
+}, signal?: AbortSignal): Promise<Array<{ style: ArticleStyle; text: string; error: string }>> {
+  const data = await apiFetch<{ variants: Array<{ style: ArticleStyle; text: string; error: string }> }>('.graphic.article-style-compare', {
+    method: 'POST', body: JSON.stringify(input), signal,
+  })
+  return data.variants
+}
+
+export async function exportGraphicArticlePackage(): Promise<Blob> {
+  return apiFetchBlob('.graphic.article-package', { method: 'POST', body: '{}' })
 }
 
 /** 调用文本模型把素材拆成多页图文分镜。 */
@@ -66,6 +80,7 @@ interface RawGraphicSession {
   storyboardJson: string | null
   pagesJson: string
   sessionId: string
+  updatedAt?: string
   articleWorkflowJson?: string
 }
 
@@ -105,13 +120,14 @@ export async function getGraphicSession(): Promise<GraphicSession | null> {
     storyboard: parseStoryboardJson(raw.storyboardJson),
     pages: parsePagesJson(raw.pagesJson),
     sessionId: raw.sessionId,
+    updatedAt: raw.updatedAt,
     articleWorkflow: parseArticleWorkflow(raw.articleWorkflowJson),
   }
 }
 
 /** 保存公众号会话（UPSERT）。 */
-export async function saveGraphicSession(session: GraphicSession): Promise<void> {
-  await apiFetch<{ ok: boolean }>('.graphic.session', {
+export async function saveGraphicSession(session: GraphicSession, expectedUpdatedAt?: string | null): Promise<string | null> {
+  const data = await apiFetch<{ ok: boolean; updatedAt?: string | null }>('.graphic.session', {
     method: 'PUT',
     body: JSON.stringify({
       sourceText: session.sourceText,
@@ -123,8 +139,10 @@ export async function saveGraphicSession(session: GraphicSession): Promise<void>
       pagesJson: JSON.stringify(session.pages),
       sessionId: session.sessionId,
       articleWorkflowJson: JSON.stringify(session.articleWorkflow),
+      ...(expectedUpdatedAt === undefined ? {} : { expectedUpdatedAt }),
     }),
   })
+  return data.updatedAt ?? null
 }
 
 /** 清除公众号会话。 */

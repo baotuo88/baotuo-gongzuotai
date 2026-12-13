@@ -30,8 +30,10 @@ export function isPoolBackend(backend: Backend): boolean {
   return backend.kind === 'llm-image' && isPoolBaseUrl(backend.llm?.baseUrl ?? '')
 }
 
-/** 国内主流云生图供应商预设（OpenAI 兼容 / 官方 SDK 网关），号池预设放在首位。 */
-export const CLOUD_PRESETS: Array<{ name: string; kind: BackendKind; baseUrl: string; modelHint: string }> = [
+/** 常用图片 / 文字服务预设。Muse2API 需由用户自行部署并填写其服务地址与凭证。 */
+export const CLOUD_PRESETS: Array<{ name: string; kind: BackendKind; baseUrl: string; modelHint: string; protocol?: 'openai' | 'muse2api' }> = [
+  { name: 'Muse2API 图片（自托管）', kind: 'llm-image', baseUrl: '', modelHint: '', protocol: 'muse2api' },
+  { name: 'Muse2API 对话（自托管）', kind: 'llm-text', baseUrl: '', modelHint: '' },
   { name: 'ChatGPT2API 号池（本机）', kind: 'llm-image', baseUrl: POOL_BASE_URL, modelHint: 'gpt-image-2' },
   { name: '通义万相（阿里云 DashScope）', kind: 'llm-image', baseUrl: 'https://dashscope.aliyuncs.com/api/v1', modelHint: 'wanx2.1-t2i-turbo' },
   { name: '智谱 CogView', kind: 'llm-image', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', modelHint: 'cogview-3-flash' },
@@ -80,6 +82,7 @@ export interface BackendForm {
   baseUrl: string
   apiKey: string
   model: string
+  imageProtocol: 'openai' | 'muse2api'
   // llm-text
   provider: string
   textModel: string
@@ -111,6 +114,7 @@ export const EMPTY_FORM: BackendForm = {
   baseUrl: '',
   apiKey: '',
   model: '',
+  imageProtocol: 'openai',
   provider: '',
   textModel: '',
   textBaseUrl: '',
@@ -139,7 +143,7 @@ export function buildTestInput(
 ): {
   kind: BackendKind
   backendId?: string
-  llm?: { baseUrl: string; apiKey: string; model: string }
+  llm?: { baseUrl: string; apiKey: string; model: string; protocol?: 'openai' | 'muse2api' }
   comfyui?: { server: string }
   text?: { provider?: string; baseUrl?: string; apiKey?: string; model: string }
   tts?: { protocol?: string; baseUrl: string; apiKey?: string; model?: string; voicesUrl?: string }
@@ -155,7 +159,7 @@ export function buildTestInput(
     const apiKey = editing.apiKey.trim()
     const model = editing.model.trim()
     if (!baseUrl) return null
-    return { kind: 'llm-image', ...idPart, llm: { baseUrl, apiKey, model } }
+    return { kind: 'llm-image', ...idPart, llm: { baseUrl, apiKey, model, protocol: editing.imageProtocol } }
   }
   if (editing.kind === 'llm-text') {
     const provider = editing.provider.trim()
@@ -218,7 +222,7 @@ export function buildBackendPayload(editing: BackendForm) {
     name: editing.name.trim(),
     kind,
     ...(kind === 'llm-image'
-      ? { llm: { baseUrl: editing.baseUrl.trim().replace(/\/+$/, ''), apiKey: editing.apiKey.trim(), model: editing.model.trim(), ...(editing.llmModels.length ? { models: editing.llmModels } : {}) } }
+      ? { llm: { baseUrl: editing.baseUrl.trim().replace(/\/+$/, ''), apiKey: editing.apiKey.trim(), model: editing.model.trim(), protocol: editing.imageProtocol, ...(editing.llmModels.length ? { models: editing.llmModels } : {}) } }
       : {}),
     ...(kind === 'llm-text'
       ? {
@@ -267,6 +271,7 @@ export function toForm(backend: Backend): BackendForm {
     baseUrl: backend.llm?.baseUrl ?? '',
     apiKey: backend.llm?.apiKey ?? '',
     model: backend.llm?.model ?? '',
+    imageProtocol: backend.llm?.protocol === 'muse2api' ? 'muse2api' : 'openai',
     provider: backend.text?.provider ?? '',
     textModel: backend.text?.model ?? '',
     textBaseUrl: backend.text?.baseUrl ?? '',

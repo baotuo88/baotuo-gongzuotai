@@ -6,6 +6,7 @@
 
 export type StudioId = 'article' | 'image' | 'headline' | 'marketing' | 'xiaohongshu' | 'graphic'
 import type { ArticleWorkflowState } from '../../../shared/articleWorkflow'
+import type { WechatArticleTheme } from '../../../shared/wechatArticleThemes'
 
 export type CreationStatus = 'draft' | 'queued' | 'archived'
 export type { ArticleWorkflowState } from '../../../shared/articleWorkflow'
@@ -64,7 +65,7 @@ export interface Backend {
   id: string
   name: string
   kind: BackendKind
-  llm?: { baseUrl: string; model: string; apiKey?: string; hasApiKey?: boolean; models?: string[] }
+  llm?: { baseUrl: string; model: string; apiKey?: string; hasApiKey?: boolean; models?: string[]; protocol?: 'openai' | 'muse2api' }
   text?: { provider?: string; baseUrl?: string; apiKey?: string; hasApiKey?: boolean; model: string; models?: string[] }
   comfyui?: { server: string; checkpoint?: string; unet?: string; clip?: string; vae?: string }
   tts?: TtsBackendConfig
@@ -214,6 +215,7 @@ export interface WechatArticleDraftInput {
   digest?: string
   content: string
   coverDataUrl: string
+  theme?: WechatArticleTheme
 }
 
 export interface WechatStickerInput {
@@ -364,6 +366,8 @@ export interface GraphicSession {
   storyboard: StoryboardResult | null
   pages: GraphicSessionPage[]
   sessionId: string
+  /** Server revision used for optimistic concurrency when saving the draft. */
+  updatedAt?: string
   articleWorkflow: ArticleWorkflowState
 }
 

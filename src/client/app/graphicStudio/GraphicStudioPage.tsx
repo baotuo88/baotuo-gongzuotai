@@ -13,6 +13,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   generateStoryboard,
   generateGraphicArticleStage,
+  compareGraphicArticleStyles,
+  exportGraphicArticlePackage,
   listGraphicArticleStylePresets,
   saveGraphicArticleStylePreset,
   deleteGraphicArticleStylePreset,
@@ -40,7 +42,7 @@ import { GraphicPublishModal } from './GraphicPublishModal'
 import { ArticleDraftModal } from './ArticleDraftModal'
 import { ArticleSourcesEditor, ArticleParagraphChecks } from './ArticleEvidenceEditor'
 import { articleWithSourceReferences, getArticleParagraphReviews } from '../../../shared/articleEvidence'
-import { ARTICLE_DRAFT_LIMIT, ARTICLE_STYLES, ARTICLE_STYLE_PRESET_LIMIT, ARTICLE_VERSION_LIMIT, ARTICLE_WORKFLOW_STAGES, confirmArticleStage, deleteArticleVersion, editArticleStage, emptyArticleWorkflow, inspectArticle, invalidateArticleWorkflow, restoreArticleVersion, saveArticleVersion, type ArticleStylePreset } from '../../../shared/articleWorkflow'
+import { ARTICLE_ARCHETYPES, ARTICLE_DRAFT_LIMIT, ARTICLE_LENGTHS, ARTICLE_STYLES, ARTICLE_STYLE_PRESET_LIMIT, ARTICLE_VERSION_LIMIT, ARTICLE_WORKFLOW_STAGES, confirmArticleStage, deleteArticleVersion, editArticleStage, emptyArticleWorkflow, inspectArticle, invalidateArticleWorkflow, restoreArticleVersion, saveArticleVersion, type ArticleArchetype, type ArticleLength, type ArticleStylePreset } from '../../../shared/articleWorkflow'
 
 interface Toast {
   (message: string, tone?: 'info' | 'success' | 'warning'): void
@@ -121,6 +123,9 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
   const [articleStylePresetError, setArticleStylePresetError] = useState('')
   const [articleStylePresetBusy, setArticleStylePresetBusy] = useState(false)
   const [articleGenerating, setArticleGenerating] = useState(false)
+  const [articleStyleComparison, setArticleStyleComparison] = useState<{ signature: string; variants: Array<{ style: keyof typeof ARTICLE_STYLES; text: string; error: string }> } | null>(null)
+  const [articlePackageExporting, setArticlePackageExporting] = useState(false)
+  const [articleSaveMessage, setArticleSaveMessage] = useState('')
   const [articleSaveState, setArticleSaveState] = useState<'saved' | 'saving' | 'failed'>('saved')
   const articleAbortRef = useRef<AbortController | null>(null)
   const articleRevisionRef = useRef(0)
@@ -141,9 +146,13 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
   const restoredTextPickRef = useRef('')
   const restoredImagePickRef = useRef('')
   const pendingSaveRef = useRef<Promise<void>>(Promise.resolve())
+  const sessionUpdatedAtRef = useRef<string | null>(null)
   const saveRevisionRef = useRef(0)
   const persistSession = useCallback((session: GraphicSession) => {
-    const queued = pendingSaveRef.current.catch(() => {}).then(() => saveGraphicSession(session))
+    const queued = pendingSaveRef.current.catch(() => {}).then(async () => {
+      const updatedAt = await saveGraphicSession(session, sessionUpdatedAtRef.current)
+      if (updatedAt) sessionUpdatedAtRef.current = updatedAt
+    })
     pendingSaveRef.current = queued
     return queued
   }, [])
@@ -214,9 +223,12 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
         sessionId,
         articleWorkflow,
       }).then(() => {
-        if (saveRevision === saveRevisionRef.current) setArticleSaveState('saved')
+        if (saveRevision === saveRevisionRef.current) { setArticleSaveState('saved'); setArticleSaveMessage('') }
       }).catch(() => {
-        if (saveRevision === saveRevisionRef.current) setArticleSaveState('failed')
+        if (saveRevision === saveRevisionRef.current) {
+          setArticleSaveState('failed')
+          setArticleSaveMessage('草稿可能已在另一个标签页更新。请刷新后再继续，避免覆盖较新的内容。')
+        }
       })
     }, 300)
     return () => {
@@ -299,6 +311,7 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
         setPages(session.pages.map((p) => ({ page: p.page, assetId: p.assetId, error: p.error })))
         setWarnings(session.storyboard?.warnings ?? [])
         setSessionId(session.sessionId)
+        sessionUpdatedAtRef.current = session.updatedAt ?? null
         setArticleWorkflow(session.articleWorkflow)
         if (session.sessionId && session.pages.some((p) => !p.assetId)) {
           const stillRunning = await refreshFromTasks(session.sessionId)
@@ -400,6 +413,8 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
         model: textModelId || textBackend.text?.model,
         style: articleWorkflow.style,
         styleInstruction: articleWorkflow.styleInstruction,
+        length: articleWorkflow.length,
+        archetype: articleWorkflow.archetype,
       }, controller.signal)
       if (controller.signal.aborted || revision !== articleRevisionRef.current) return
       setArticleWorkflow((current) => editArticleStage(current, stage, text))
@@ -408,6 +423,63 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
       onToast(controller.signal.aborted ? '已取消本阶段生成' : cause instanceof Error ? cause.message : '阶段生成失败', controller.signal.aborted ? 'info' : 'warning')
     }
     finally { if (articleAbortRef.current === controller) articleAbortRef.current = null; setArticleGenerating(false) }
+  }
+
+  const compareArticleStyles = async () => {
+    if (!loaded || articleGenerating || articleWorkflow.stage !== 7) return
+    if (!articleWorkflow.approved.slice(0, 7).every(Boolean)) { onToast('请先确认选题至正文初稿的前七个阶段', 'warning'); return }
+    if (!sourceText.trim() || !topic.trim() || !textBackend?.id) { onToast('请检查主题、真实素材和文字模型配置', 'warning'); return }
+    setArticleGenerating(true)
+    const controller = new AbortController()
+    articleAbortRef.current = controller
+    const revision = articleRevisionRef.current
+    const signature = JSON.stringify({ topic, sourceText, drafts: articleWorkflow.drafts.slice(0, 7), style: articleWorkflow.style, styleInstruction: articleWorkflow.styleInstruction, length: articleWorkflow.length, archetype: articleWorkflow.archetype, sources: articleWorkflow.sources })
+    try {
+      if (saveTimer.current) clearTimeout(saveTimer.current)
+      await persistSession({ sourceText, topic, pageCount, textPick, imagePick, storyboard, pages: pages.map((page) => ({ page: page.page, assetId: page.assetId, error: page.error })), sessionId, articleWorkflow })
+      const variants = await compareGraphicArticleStyles({
+        stage: 7, topic, sourceText, previousDrafts: articleWorkflow.drafts.slice(0, 7), backendId: textBackend.id,
+        model: textModelId || textBackend.text?.model, style: articleWorkflow.style,
+        styleInstruction: articleWorkflow.styleInstruction, length: articleWorkflow.length,
+        archetype: articleWorkflow.archetype, styles: ['clear', 'warm', 'lively'],
+      }, controller.signal)
+      if (controller.signal.aborted || revision !== articleRevisionRef.current) return
+      setArticleStyleComparison({ signature, variants })
+      onToast('三种风格草稿已生成；请选择后人工编辑、核验并重新确认', 'success')
+    } catch (cause) {
+      onToast(controller.signal.aborted ? '已取消多风格对照' : cause instanceof Error ? cause.message : '风格对照失败', controller.signal.aborted ? 'info' : 'warning')
+    } finally {
+      if (articleAbortRef.current === controller) articleAbortRef.current = null
+      setArticleGenerating(false)
+    }
+  }
+
+  const useArticleStyleVariant = (variant: { style: keyof typeof ARTICLE_STYLES; text: string }) => {
+    if (!variant.text || !window.confirm(`将「${ARTICLE_STYLES[variant.style].label}」草稿替换当前润色稿。替换后需重新编辑、核验并确认，是否继续？`)) return
+    articleRevisionRef.current += 1
+    articleAbortRef.current?.abort()
+    setArticleWorkflow((current) => ({ ...editArticleStage(current, 7, variant.text), style: variant.style }))
+    setArticleStyleComparison(null)
+    onToast('已替换润色稿，请编辑、核对事实并重新确认', 'info')
+  }
+
+  const exportArticlePackage = async () => {
+    if (articlePackageExporting || !articleWorkflow.approved[7] || articleWorkflow.stale[7]) return
+    setArticlePackageExporting(true)
+    try {
+      if (saveTimer.current) clearTimeout(saveTimer.current)
+      await persistSession({ sourceText, topic, pageCount, textPick, imagePick, storyboard, pages: pages.map((page) => ({ page: page.page, assetId: page.assetId, error: page.error })), sessionId, articleWorkflow })
+      const blob = await exportGraphicArticlePackage()
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = `${(topic.trim() || '公众号文章').replace(/[\\/:*?"<>|]/g, '_').slice(0, 60)}-资料包.zip`
+      anchor.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      onToast('已导出 Markdown、排版预览与核验记录资料包', 'success')
+    } catch (cause) {
+      onToast(cause instanceof Error ? cause.message : '资料包导出失败', 'warning')
+    } finally { setArticlePackageExporting(false) }
   }
 
   const approveArticleStage = () => {
@@ -463,6 +535,7 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
       exportedAt: new Date().toISOString(),
       topic,
       article,
+      articleProfile: { length: articleWorkflow.length, archetype: articleWorkflow.archetype },
       sources: articleWorkflow.sources,
       paragraphReviews: reviews,
     }
@@ -506,6 +579,8 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
       ...invalidateArticleWorkflow(current),
       style: selectedArticleStylePreset.style,
       styleInstruction: selectedArticleStylePreset.styleInstruction,
+      length: selectedArticleStylePreset.length,
+      archetype: selectedArticleStylePreset.archetype,
     }))
     onToast(`已套用「${selectedArticleStylePreset.name}」，相关阶段需重新确认`, 'info')
   }
@@ -524,6 +599,8 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
         name,
         style: articleWorkflow.style,
         styleInstruction: articleWorkflow.styleInstruction,
+        length: articleWorkflow.length,
+        archetype: articleWorkflow.archetype,
       })
       setArticleStylePresets(result.presets)
       setSelectedArticleStylePresetId(result.preset.id)
@@ -700,9 +777,12 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
           {ARTICLE_WORKFLOW_STAGES.map((name, index) => <button type="button" key={name} data-current={index === articleWorkflow.stage} data-approved={articleWorkflow.approved[index]} data-stale={articleWorkflow.stale[index]} aria-current={index === articleWorkflow.stage ? 'step' : undefined} disabled={articleGenerating || !loaded || (index > articleWorkflow.stage && !articleWorkflow.approved.slice(0, index).every(Boolean))} onClick={() => setArticleWorkflow((current) => ({ ...current, stage: index }))}>{index + 1}. {name}{articleWorkflow.approved[index] ? ' ✓' : articleWorkflow.stale[index] ? ' · 待重审' : ''}</button>)}
         </div>
         <div className="pa-graphic-article-options">
+          <label className="pa-field"><span>文章类型</span><select disabled={articleGenerating} value={articleWorkflow.archetype} onChange={(event) => { articleRevisionRef.current += 1; articleAbortRef.current?.abort(); setArticleWorkflow((current) => ({ ...invalidateArticleWorkflow(current), archetype: event.target.value as ArticleArchetype })) }}>{Object.entries(ARTICLE_ARCHETYPES).map(([id, archetype]) => <option key={id} value={id}>{archetype.label}</option>)}</select></label>
+          <label className="pa-field"><span>目标篇幅</span><select disabled={articleGenerating} value={articleWorkflow.length} onChange={(event) => { articleRevisionRef.current += 1; articleAbortRef.current?.abort(); setArticleWorkflow((current) => ({ ...invalidateArticleWorkflow(current), length: event.target.value as ArticleLength })) }}>{Object.entries(ARTICLE_LENGTHS).map(([id, length]) => <option key={id} value={id}>{length.label} · {length.target}</option>)}</select></label>
           <label className="pa-field"><span>文章风格</span><select disabled={articleGenerating} value={articleWorkflow.style} onChange={(event) => { articleRevisionRef.current += 1; articleAbortRef.current?.abort(); setArticleWorkflow((current) => ({ ...invalidateArticleWorkflow(current), style: event.target.value as ArticleWorkflowState['style'] })) }}>{Object.entries(ARTICLE_STYLES).map(([id, style]) => <option key={id} value={id}>{style.label}</option>)}</select></label>
           <label className="pa-field"><span>自定义风格要求</span><input disabled={articleGenerating} maxLength={4000} value={articleWorkflow.styleInstruction} onChange={(event) => { articleRevisionRef.current += 1; articleAbortRef.current?.abort(); setArticleWorkflow((current) => ({ ...invalidateArticleWorkflow(current), styleInstruction: event.target.value })) }} placeholder="例如：句子简洁、面向初学者" /></label>
         </div>
+        <p className="pa-graphic-article-profile-note">篇幅是生成目标而非硬性承诺；素材不足时应优先保证真实性与信息密度。</p>
         <div className="pa-graphic-article-style-library" aria-label="可复用文章风格">
           <div className="pa-graphic-section-head"><h3>可复用风格</h3><span>{articleStylePresets.length}/{ARTICLE_STYLE_PRESET_LIMIT}</span></div>
           {articleStylePresetError && <p className="pa-graphic-article-warning" role="status">风格库加载失败：{articleStylePresetError}</p>}
@@ -712,7 +792,7 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
               setSelectedArticleStylePresetId(id)
               const preset = articleStylePresets.find((item) => item.id === id)
               if (preset) setArticleStylePresetName(preset.name)
-            }}><option value="">选择一个预设</option>{articleStylePresets.map((preset) => <option key={preset.id} value={preset.id}>{preset.name} · {ARTICLE_STYLES[preset.style].label}</option>)}</select></label>
+            }}><option value="">选择一个预设</option>{articleStylePresets.map((preset) => <option key={preset.id} value={preset.id}>{preset.name} · {ARTICLE_ARCHETYPES[preset.archetype].label} · {ARTICLE_LENGTHS[preset.length].label}</option>)}</select></label>
             <button type="button" className="pa-secondary-button" onClick={applyArticleStylePreset} disabled={!selectedArticleStylePreset || articleGenerating || articleStylePresetBusy}>套用</button>
           </div>
           <div className="pa-graphic-article-style-library__save">
@@ -732,7 +812,7 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
         }} />
         <label className="pa-field"><span>{ARTICLE_WORKFLOW_STAGES[articleWorkflow.stage]}（可编辑，确认后进入下一步；最多 {ARTICLE_DRAFT_LIMIT} 字）</span><textarea disabled={articleGenerating} rows={8} maxLength={ARTICLE_DRAFT_LIMIT} value={articleWorkflow.drafts[articleWorkflow.stage] ?? ''} onChange={(event) => setArticleWorkflow((current) => editArticleStage(current, current.stage, event.target.value))} placeholder="生成结果会出现在这里，你也可以直接编写或修改。" /></label>
         {articleWorkflow.stale[articleWorkflow.stage] && <p className="pa-graphic-article-warning">前序内容已修改，本阶段为旧稿；请重新生成或人工更新并确认。</p>}
-        {articleWorkflow.stage === 8 && articleWorkflow.drafts[7] && (() => { const check = inspectArticle(articleWorkflow.drafts[7]); return <div className="pa-graphic-article-check" aria-live="polite"><strong>本地写作检查 · {check.characters} 字</strong>{check.checks.map((item) => <span key={item.id} data-status={item.status}><b>{item.label} · {item.status === 'pass' ? '通过规则检查' : item.status === 'warning' ? '建议处理' : '需人工检查'}</b>：{item.detail}</span>)}</div> })()}
+        {articleWorkflow.stage === 8 && articleWorkflow.drafts[7] && (() => { const check = inspectArticle(articleWorkflow.drafts[7], { length: articleWorkflow.length, archetype: articleWorkflow.archetype, sources: articleWorkflow.sources, paragraphReviews: articleWorkflow.paragraphReviews }); return <div className="pa-graphic-article-check" aria-live="polite"><strong>本地写作检查 · {check.characters} 字</strong>{check.checks.map((item) => <span key={item.id} data-status={item.status}><b>{item.label} · {item.status === 'pass' ? '通过规则检查' : item.status === 'warning' ? '建议处理' : '需人工检查'}</b>：{item.detail}</span>)}</div> })()}
         {articleWorkflow.stage === 8 && articleWorkflow.drafts[7] && <ArticleParagraphChecks
           text={articleWorkflow.drafts[7]}
           sources={articleWorkflow.sources}
@@ -750,12 +830,27 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
           {articleWorkflow.approved[7] && <>
             <button type="button" className="pa-secondary-button" onClick={() => void copyFinalArticle()}>复制润色稿</button>
             <button type="button" className="pa-secondary-button" onClick={exportFinalArticle}>导出 Markdown</button>
+            <button type="button" className="pa-secondary-button" onClick={() => void exportArticlePackage()} disabled={articlePackageExporting}>{articlePackageExporting ? '打包中…' : '导出长文资料包 ZIP'}</button>
             <button type="button" className="pa-secondary-button" onClick={saveCurrentArticleVersion} disabled={articleWorkflow.versions.length >= ARTICLE_VERSION_LIMIT}>保存文章版本</button>
             <button type="button" className="pa-secondary-button" onClick={() => void saveFinalArticle()}>保存到作品库</button>
             <button type="button" className="pa-primary-button" onClick={() => setPublishingArticle(true)}>同步长文到公众号草稿</button>
           </>}
-          <span role="status" className="pa-graphic-save-state" data-state={articleSaveState}>{articleSaveState === 'saving' ? '正在保存…' : articleSaveState === 'failed' ? '保存失败，请稍后重试' : '草稿已保存'}</span>
+          <span role="status" className="pa-graphic-save-state" data-state={articleSaveState} title={articleSaveMessage}>{articleSaveState === 'saving' ? '正在保存…' : articleSaveState === 'failed' ? articleSaveMessage || '保存失败，请刷新后重试' : '草稿已保存'}</span>
         </div>
+        {articleWorkflow.stage === 7 && <div className="pa-graphic-article-style-compare-actions">
+          <button type="button" className="pa-secondary-button" onClick={() => void compareArticleStyles()} disabled={!loaded || articleGenerating || articleWorkflow.approved.slice(0, 7).some((approved) => !approved)}>
+            {articleGenerating ? '正在生成风格对照…' : '对比三种写作风格（3 次模型请求）'}
+          </button>
+          <span>仅在“润色”阶段启用；对照稿不会自动替换正文，选用后仍要人工编辑、核验并确认。</span>
+        </div>}
+        {articleStyleComparison && articleStyleComparison.signature === JSON.stringify({ topic, sourceText, drafts: articleWorkflow.drafts.slice(0, 7), style: articleWorkflow.style, styleInstruction: articleWorkflow.styleInstruction, length: articleWorkflow.length, archetype: articleWorkflow.archetype, sources: articleWorkflow.sources }) && <section className="pa-graphic-article-style-variants" aria-label="多风格文章对照">
+          <div className="pa-graphic-section-head"><h3>多风格草稿对照</h3><span>选择草稿将替换当前润色稿</span></div>
+          <div className="pa-graphic-article-style-variants__grid">{articleStyleComparison.variants.map((variant) => <article key={variant.style}>
+            <h4>{ARTICLE_STYLES[variant.style].label}</h4>
+            {variant.error ? <p role="status">{variant.error}</p> : <pre>{variant.text}</pre>}
+            <button type="button" className="pa-secondary-button" disabled={!variant.text || articleGenerating} onClick={() => useArticleStyleVariant(variant)}>用此稿替换润色稿</button>
+          </article>)}</div>
+        </section>}
         {articleWorkflow.approved[7] && !articleWorkflow.stale[7] && <div className="pa-graphic-article-version-save">
           <label className="pa-field"><span>版本名称（可选）</span><input maxLength={80} value={articleVersionName} onChange={(event) => setArticleVersionName(event.target.value)} placeholder="例如：品牌故事版 / 精简版" /></label>
           <span>已保存 {articleWorkflow.versions.length}/{ARTICLE_VERSION_LIMIT} 个版本；只保存在当前公众号草稿中，已满时请先删除旧稿。</span>
@@ -764,7 +859,7 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
           <div className="pa-graphic-section-head"><h3>文章版本</h3><span>{articleWorkflow.versions.length} 个已确认版本</span></div>
           <div className="pa-graphic-article-version-list">
             {articleWorkflow.versions.map((version) => <article className="pa-graphic-article-version" key={version.id}>
-              <div><strong>{version.name}</strong><span>{version.createdAt ? new Date(version.createdAt).toLocaleString('zh-CN') : '时间未知'} · {version.content.length} 字 · {ARTICLE_STYLES[version.style].label}</span></div>
+              <div><strong>{version.name}</strong><span>{version.createdAt ? new Date(version.createdAt).toLocaleString('zh-CN') : '时间未知'} · {version.content.length} 字 · {ARTICLE_STYLES[version.style].label} · {ARTICLE_ARCHETYPES[version.archetype].label} · {ARTICLE_LENGTHS[version.length].label}</span></div>
               <div className="pa-graphic-article-version-actions">
                 <button type="button" className="pa-secondary-button" disabled={articleGenerating} onClick={() => restoreSavedArticleVersion(version.id)}>载入并复核</button>
                 <button type="button" className="pa-secondary-button" onClick={() => removeSavedArticleVersion(version.id, version.name)}>删除</button>

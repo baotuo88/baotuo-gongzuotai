@@ -227,9 +227,17 @@ export function BackendFormModal({ initial, editingId, onClose, onSaved, onToast
           {editing.kind === 'llm-image' && (
             <>
               <label className="pa-field pa-field--full">
-                <span>Base URL <b aria-hidden="true">*</b></span>
-                <input type="url" placeholder="https://api.example.com/v1" value={editing.baseUrl} onChange={(e) => setEditing({ ...editing, baseUrl: e.target.value })} />
+                <span>接口协议</span>
+                <select value={editing.imageProtocol} onChange={(event) => setEditing({ ...editing, imageProtocol: event.target.value as BackendForm['imageProtocol'] })}>
+                  <option value="openai">OpenAI 兼容同步图片接口</option>
+                  <option value="muse2api">Muse2API 异步图片任务</option>
+                </select>
               </label>
+              <label className="pa-field pa-field--full">
+                <span>Base URL <b aria-hidden="true">*</b></span>
+                <input type="url" placeholder={editing.imageProtocol === 'muse2api' ? '填写 Muse2API 地址，例如 https://服务地址/v1' : 'https://api.example.com/v1'} value={editing.baseUrl} onChange={(e) => setEditing({ ...editing, baseUrl: e.target.value })} />
+              </label>
+              {editing.imageProtocol === 'muse2api' && <p className="pa-backend-form__pool-hint">Muse2API 图片使用异步任务轮询，模型可从下方「拉取支持的模型」读取。当前支持文生图；参考图编辑仍使用 OpenAI 编辑接口或本地 ComfyUI。提示词会发送到你配置的 Muse 服务端。</p>}
               {isPoolBaseUrl(editing.baseUrl) && (
                 <div className="pa-backend-form__pool-hint">
                   这是 ChatGPT2API 号池的本地接口：请先在 ChatGPT2API 插件的「API 接入」页生成 API Key 并填入下方，且保持号池处于「运行中」。号池未启动时测试连接会失败。
@@ -247,7 +255,7 @@ export function BackendFormModal({ initial, editingId, onClose, onSaved, onToast
               <label className="pa-field pa-field--full">
                 <span>模型 <b aria-hidden="true">*</b></span>
                 <span className="pa-input-with-toggle">
-                  <input type="text" placeholder="gpt-image-2.5 或兼容模型名" value={editing.model} onChange={(e) => setEditing({ ...editing, model: e.target.value })} />
+                <input type="text" placeholder={editing.imageProtocol === 'muse2api' ? '从 Muse2API 的 /models 列表中选择模型' : 'gpt-image-2.5 或兼容模型名'} value={editing.model} onChange={(e) => setEditing({ ...editing, model: e.target.value })} />
                   <button type="button" className="pa-icon-button" title="拉取支持的模型" disabled={fetchingModels} onClick={() => handleFetchModels('llm-image')}>
                     <ListMagnifyingGlass aria-hidden="true" size={17} />
                   </button>
@@ -278,6 +286,7 @@ export function BackendFormModal({ initial, editingId, onClose, onSaved, onToast
                 <span>Base URL</span>
                 <input type="url" placeholder="https://api.example.com/v1（OpenAI 兼容 /chat/completions）" value={editing.textBaseUrl} onChange={(e) => setEditing({ ...editing, textBaseUrl: e.target.value })} />
               </label>
+              <p className="pa-backend-form__pool-hint">Muse2API 对话可作为 OpenAI 兼容文字后端配置：填写其 API Base URL、Key 和 /models 返回的模型。文章素材与提示词会发送到该服务；视频仍由本地渲染链路处理。</p>
               <label className="pa-field pa-field--full">
                 <span>API Key</span>
                 <span className="pa-input-with-toggle">

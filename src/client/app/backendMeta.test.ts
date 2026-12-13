@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildBackendPayload, buildTestInput, EMPTY_FORM, isPoolBackend, isPoolBaseUrl, POOL_BASE_URL, summaryOf, toForm, TTS_PRESETS } from './backendMeta'
+import { buildBackendPayload, buildTestInput, CLOUD_PRESETS, EMPTY_FORM, isPoolBackend, isPoolBaseUrl, POOL_BASE_URL, summaryOf, toForm, TTS_PRESETS } from './backendMeta'
 import type { Backend } from './hostClient'
 
 describe('isPoolBaseUrl', () => {
@@ -50,6 +50,16 @@ describe('isPoolBackend', () => {
 })
 
 describe('custom TTS backend metadata & form helpers', () => {
+  it('offers separate Muse2API chat and asynchronous image setup presets without inventing host/model values', () => {
+    const image = CLOUD_PRESETS.find((preset) => preset.name.includes('Muse2API 图片'))!
+    const imageForm = { ...EMPTY_FORM, name: image.name, kind: image.kind, imageProtocol: image.protocol!, model: image.modelHint, baseUrl: image.baseUrl }
+    expect(buildBackendPayload(imageForm).llm).toMatchObject({ protocol: 'muse2api', baseUrl: '', model: '' })
+
+    const chat = CLOUD_PRESETS.find((preset) => preset.name.includes('Muse2API 对话'))!
+    const chatForm = { ...EMPTY_FORM, name: chat.name, kind: chat.kind, textBaseUrl: 'https://muse.example/v1', textModel: 'muse-spark' }
+    expect(buildBackendPayload(chatForm).text).toMatchObject({ baseUrl: 'https://muse.example/v1', model: 'muse-spark' })
+  })
+
   it('builds and round-trips a custom-http TTS backend payload cleanly', () => {
     const preset = TTS_PRESETS[0]
     const form = {

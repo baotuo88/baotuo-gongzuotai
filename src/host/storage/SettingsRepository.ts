@@ -2,7 +2,7 @@ import type Database from 'better-sqlite3'
 import type { Backend, ComfyUiConfig, LlmImageConfig } from '../imagegen/types'
 import type { WechatChannelConfig } from '../publish/WechatPublishService'
 import { randomUUID } from 'node:crypto'
-import { ARTICLE_STYLE_PRESET_LIMIT, ARTICLE_STYLE_PRESET_NAME_LIMIT, ARTICLE_STYLES, type ArticleStyle, type ArticleStylePreset } from '../../shared/articleWorkflow'
+import { ARTICLE_ARCHETYPES, ARTICLE_LENGTHS, ARTICLE_STYLE_PRESET_LIMIT, ARTICLE_STYLE_PRESET_NAME_LIMIT, ARTICLE_STYLES, type ArticleArchetype, type ArticleLength, type ArticleStyle, type ArticleStylePreset } from '../../shared/articleWorkflow'
 
 const IMAGE_LLM_KEY = 'imagegen.llm'
 const IMAGE_COMFYUI_KEY = 'imagegen.comfyui'
@@ -96,6 +96,8 @@ export class SettingsRepository {
         name: preset.name.trim().slice(0, ARTICLE_STYLE_PRESET_NAME_LIMIT),
         style: preset.style as ArticleStyle,
         styleInstruction: typeof preset.styleInstruction === 'string' ? preset.styleInstruction.slice(0, 4000) : '',
+        length: preset.length && Object.hasOwn(ARTICLE_LENGTHS, preset.length) ? preset.length : 'standard',
+        archetype: preset.archetype && Object.hasOwn(ARTICLE_ARCHETYPES, preset.archetype) ? preset.archetype : 'explainer',
         createdAt: typeof preset.createdAt === 'string' ? preset.createdAt : '',
         updatedAt: typeof preset.updatedAt === 'string' ? preset.updatedAt : '',
       })
@@ -104,7 +106,7 @@ export class SettingsRepository {
     return presets
   }
 
-  saveArticleStylePreset(input: { id?: string; name: string; style: ArticleStyle; styleInstruction: string }): ArticleStylePreset | null {
+  saveArticleStylePreset(input: { id?: string; name: string; style: ArticleStyle; styleInstruction: string; length?: ArticleLength; archetype?: ArticleArchetype }): ArticleStylePreset | null {
     const presets = this.listArticleStylePresets()
     const existing = input.id ? presets.find((preset) => preset.id === input.id) : undefined
     if (input.id && !existing) return null
@@ -115,6 +117,8 @@ export class SettingsRepository {
       name: input.name.trim().slice(0, ARTICLE_STYLE_PRESET_NAME_LIMIT),
       style: input.style,
       styleInstruction: input.styleInstruction.slice(0, 4000),
+      length: input.length ?? existing?.length ?? 'standard',
+      archetype: input.archetype ?? existing?.archetype ?? 'explainer',
       createdAt: existing?.createdAt || now,
       updatedAt: now,
     }
@@ -136,7 +140,7 @@ export class SettingsRepository {
   getLlmImageConfig(): LlmImageConfig | null {
     const value = readJson(this.db, IMAGE_LLM_KEY) as Partial<LlmImageConfig> | undefined
     if (!value || !value.baseUrl || !value.apiKey || !value.model) return null
-    return { baseUrl: value.baseUrl, apiKey: value.apiKey, model: value.model }
+    return { baseUrl: value.baseUrl, apiKey: value.apiKey, model: value.model, ...(value.protocol === 'muse2api' ? { protocol: 'muse2api' as const } : {}) }
   }
 
   setLlmImageConfig(config: LlmImageConfig): void {
@@ -507,7 +511,7 @@ export class SettingsRepository {
   private redactBackend(b: Backend): Backend {
     return {
       ...b,
-      llm: b.llm ? { baseUrl: b.llm.baseUrl, model: b.llm.model, apiKey: '', hasApiKey: Boolean(b.llm.apiKey?.trim()), ...(b.llm.models ? { models: b.llm.models } : {}) } : undefined,
+      llm: b.llm ? { baseUrl: b.llm.baseUrl, model: b.llm.model, apiKey: '', hasApiKey: Boolean(b.llm.apiKey?.trim()), ...(b.llm.models ? { models: b.llm.models } : {}), ...(b.llm.protocol ? { protocol: b.llm.protocol } : {}) } : undefined,
       text: b.text ? { ...b.text, apiKey: '', hasApiKey: Boolean(b.text.apiKey?.trim()) } : undefined,
       tts: b.tts ? { ...b.tts, apiKey: '', hasApiKey: Boolean(b.tts.apiKey?.trim()) } : undefined,
     }

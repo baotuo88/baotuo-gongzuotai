@@ -14,7 +14,7 @@ export async function getImageGenSummary(): Promise<ImageGenSummary> {
 }
 
 export async function saveImageGenConfig(config: {
-  llm?: { baseUrl: string; apiKey: string; model: string }
+  llm?: { baseUrl: string; apiKey: string; model: string; protocol?: 'openai' | 'muse2api' }
   comfyui?: { server: string; checkpoint?: string; unet?: string; clip?: string; vae?: string }
 }): Promise<ImageGenSummary> {
   const data = await apiFetch<{ summary: ImageGenSummary }>('.imagegen', {
@@ -179,7 +179,7 @@ export async function listBackends(): Promise<Backend[]> {
 export async function createBackend(input: {
   name: string
   kind: BackendKind
-  llm?: { baseUrl: string; apiKey: string; model: string; models?: string[] }
+  llm?: { baseUrl: string; apiKey: string; model: string; models?: string[]; protocol?: 'openai' | 'muse2api' }
   text?: { provider?: string; baseUrl?: string; apiKey?: string; model: string; models?: string[] }
   comfyui?: { server: string; checkpoint?: string; unet?: string; clip?: string; vae?: string }
   tts?: TtsBackendConfig
@@ -195,7 +195,7 @@ export async function updateBackend(
   id: string,
   patch: {
     name?: string
-    llm?: { baseUrl: string; apiKey: string; model: string; models?: string[] }
+    llm?: { baseUrl: string; apiKey: string; model: string; models?: string[]; protocol?: 'openai' | 'muse2api' }
     text?: { provider?: string; baseUrl?: string; apiKey?: string; model: string; models?: string[] }
     comfyui?: { server: string; checkpoint?: string; unet?: string; clip?: string; vae?: string }
     tts?: TtsBackendConfig
@@ -218,7 +218,7 @@ export async function deleteBackend(id: string): Promise<void> {
 export async function testBackend(input: {
   kind: BackendKind
   backendId?: string
-  llm?: { baseUrl: string; apiKey: string; model: string }
+  llm?: { baseUrl: string; apiKey: string; model: string; protocol?: 'openai' | 'muse2api' }
   comfyui?: { server: string }
   text?: { provider?: string; baseUrl?: string; apiKey?: string; model: string }
   tts?: { protocol?: string; baseUrl: string; apiKey?: string; model?: string; voicesUrl?: string }

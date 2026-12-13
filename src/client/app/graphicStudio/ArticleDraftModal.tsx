@@ -2,6 +2,10 @@ import { PaperPlaneTilt, X } from '@phosphor-icons/react'
 import { useEffect, useRef, useState } from 'react'
 import { createWechatArticleDraft, getWechatChannelConfig, type WechatChannelSummary } from '../hostClient'
 import { processImage } from '../imageProcessing'
+import { buildWechatArticleHtml } from '../wechatHtml'
+import { WECHAT_ARTICLE_THEMES, type WechatArticleTheme } from '../../../shared/wechatArticleThemes'
+
+const articleThemeOptions = Object.entries(WECHAT_ARTICLE_THEMES) as Array<[WechatArticleTheme, typeof WECHAT_ARTICLE_THEMES[WechatArticleTheme]]>
 
 export function ArticleDraftModal({ title: initialTitle, content, onClose, onToast }: {
   title: string
@@ -12,6 +16,7 @@ export function ArticleDraftModal({ title: initialTitle, content, onClose, onToa
   const [title, setTitle] = useState(initialTitle.trim().slice(0, 64))
   const [author, setAuthor] = useState('')
   const [digest, setDigest] = useState('')
+  const [theme, setTheme] = useState<WechatArticleTheme>('classic')
   const [coverDataUrl, setCoverDataUrl] = useState('')
   const [coverPreview, setCoverPreview] = useState('')
   const [channel, setChannel] = useState<WechatChannelSummary | null>(null)
@@ -77,7 +82,7 @@ export function ArticleDraftModal({ title: initialTitle, content, onClose, onToa
     if (!coverDataUrl) { onToast('请先选择文章封面', 'warning'); return }
     setBusy(true)
     try {
-      const result = await createWechatArticleDraft({ title: title.trim(), author: author.trim(), digest: digest.trim(), content, coverDataUrl })
+      const result = await createWechatArticleDraft({ title: title.trim(), author: author.trim(), digest: digest.trim(), content, coverDataUrl, theme })
       onToast(`长文已同步到公众号草稿箱（${result.mediaId.slice(0, 8)}…），请前往公众号后台审核并发布`, 'success')
       onClose()
     } catch (cause) { onToast(cause instanceof Error ? cause.message : '同步公众号长文草稿失败', 'warning') }
@@ -92,11 +97,15 @@ export function ArticleDraftModal({ title: initialTitle, content, onClose, onToa
           <label className="pa-field pa-field--full"><span>文章标题 <b aria-hidden="true">*</b></span><input disabled={busy} required maxLength={64} value={title} onChange={(event) => setTitle(event.target.value)} /></label>
           <label className="pa-field"><span>作者</span><input disabled={busy} maxLength={16} value={author} onChange={(event) => setAuthor(event.target.value)} /></label>
           <label className="pa-field"><span>摘要</span><input disabled={busy} maxLength={120} value={digest} onChange={(event) => setDigest(event.target.value)} placeholder="可选，最多 120 字" /></label>
+          <label className="pa-field"><span>排版主题</span><select disabled={busy} value={theme} onChange={(event) => setTheme(event.target.value as WechatArticleTheme)}>{articleThemeOptions.map(([id, option]) => <option key={id} value={id}>{option.label}</option>)}</select></label>
         </div>
         <label className="pa-field pa-article-draft__cover"><span>文章封面 <b aria-hidden="true">*</b> · 自动裁切为横版 JPEG</span><input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy || processingCover} onChange={(event) => void chooseCover(event.currentTarget.files?.[0])} />{coverPreview && <img src={coverPreview} alt="公众号文章封面预览" />}</label>
         {processingCover && <p role="status" className="pa-graphic-publish__progress">正在处理封面…</p>}
-        <div className="pa-article-draft__copy"><strong>已确认润色稿 · {content.length} 字</strong><p>{content.slice(0, 900)}{content.length > 900 ? '…' : ''}</p></div>
-        <p className="pa-graphic-publish__notice">{channel?.configured ? '正文按纯文本段落排版，不执行 HTML 或 Markdown。文章和封面由服务端提交至当前启用账号的草稿箱。' : '尚未配置公众号，请先前往设置中心添加 AppID 和 AppSecret。'}</p>
+        <section className="pa-article-draft__preview" aria-label="公众号文章排版预览">
+          <div className="pa-graphic-section-head"><h4>排版预览</h4><span>{WECHAT_ARTICLE_THEMES[theme].label}</span></div>
+          <iframe title="公众号文章排版预览" sandbox="" referrerPolicy="no-referrer" srcDoc={buildWechatArticleHtml({ title, content, theme })} />
+        </section>
+        <p className="pa-graphic-publish__notice">{channel?.configured ? '正文会按安全 Markdown 子集排版（标题、段落、列表、引用、加粗和行内代码）；请在公众号草稿箱确认最终显示效果。文章和封面由服务端提交至当前启用账号的草稿箱。' : '尚未配置公众号，请先前往设置中心添加 AppID 和 AppSecret。'}</p>
       </div>
       <div className="pa-modal__actions"><button type="button" className="pa-secondary-button" disabled={busy || processingCover} onClick={onClose}>取消</button><button type="button" className="pa-primary-button" disabled={busy || processingCover || !title.trim() || !coverDataUrl || !channel?.configured} onClick={() => void sync()}><PaperPlaneTilt aria-hidden="true" size={17} />{busy ? '同步中…' : '创建公众号草稿'}</button></div>
     </form>

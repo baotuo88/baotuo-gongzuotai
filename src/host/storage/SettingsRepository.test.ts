@@ -130,6 +130,19 @@ describe('SettingsRepository', () => {
     storage.close()
   })
 
+  it('persists the Muse2API image protocol while redacting its service key', async () => {
+    const storage = await openTemporaryStorage()
+    const repo = new SettingsRepository(storage.db)
+    const saved = repo.createBackend({
+      name: 'Muse2API 图片', kind: 'llm-image',
+      llm: { baseUrl: 'http://muse-service:3000/v1', apiKey: 'muse-secret', model: 'muse-image', protocol: 'muse2api' },
+    })
+    expect(saved.llm).toMatchObject({ protocol: 'muse2api', hasApiKey: true, apiKey: '' })
+    expect(JSON.stringify(repo.listBackends())).not.toContain('muse-secret')
+    expect(repo.listBackendsWithSecrets()[0].llm).toMatchObject({ protocol: 'muse2api', apiKey: 'muse-secret' })
+    storage.close()
+  })
+
   it('stores WeChat credentials host-side and only exposes a redacted summary', async () => {
     const storage = await openTemporaryStorage()
     const repo = new SettingsRepository(storage.db)
@@ -199,8 +212,10 @@ describe('SettingsRepository', () => {
       name: '  品牌叙事  ',
       style: 'warm',
       styleInstruction: '多用具体场景，避免夸张承诺。',
+      archetype: 'narrative',
+      length: 'inDepth',
     })
-    expect(created).toMatchObject({ name: '品牌叙事', style: 'warm', styleInstruction: '多用具体场景，避免夸张承诺。' })
+    expect(created).toMatchObject({ name: '品牌叙事', style: 'warm', styleInstruction: '多用具体场景，避免夸张承诺。', archetype: 'narrative', length: 'inDepth' })
     expect(repo.listArticleStylePresets()).toEqual([created])
 
     const updated = repo.saveArticleStylePreset({

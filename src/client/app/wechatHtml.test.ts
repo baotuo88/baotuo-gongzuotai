@@ -33,6 +33,13 @@ describe('buildWechatArticleHtml', () => {
     expect(html).toContain('品牌故事')
     expect(html).toContain('署名')
   })
+
+  it('应用安全的内置主题令牌，不接受内容注入为样式', () => {
+    const html = buildWechatArticleHtml({ title: '主题预览', content: '正文', theme: 'botanical' })
+    expect(html).toContain('background:#fcfdf9')
+    expect(html).toContain('color:#426a4f')
+    expect(buildWechatArticleHtml({ title: 'T', content: 'x', theme: 'botanical; color:red' as never })).toContain('background:#fffdf9')
+  })
 })
 
 describe('buildWechatArticlePlainText', () => {

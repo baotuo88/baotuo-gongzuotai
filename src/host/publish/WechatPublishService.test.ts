@@ -86,6 +86,8 @@ describe('WechatPublishService', () => {
         const body = JSON.parse(String(init?.body)) as { articles: Array<{ title: string; content: string; thumb_media_id: string }> }
         expect(body.articles[0].title).toBe('长文标题')
         expect(body.articles[0].content).toContain('&lt;script&gt;')
+        expect(body.articles[0].content).toContain('background:#fbfdfe')
+        expect(body.articles[0].content).toContain('color:#315b73')
         expect(body.articles[0].thumb_media_id).toBe('cover-id')
         return Response.json({ media_id: 'article-draft-id' })
       }
@@ -93,7 +95,7 @@ describe('WechatPublishService', () => {
     }
     const service = new WechatPublishService(() => ({ appId: 'wx-test', appSecret: 'private-secret' }), fakeFetch)
     await expect(service.createArticleDraft({
-      title: '长文标题', content: '正文 <script>', coverDataUrl: jpegDataUrl('cover'),
+      title: '长文标题', content: '## 小标题\n\n正文 <script>', coverDataUrl: jpegDataUrl('cover'), theme: 'editorial',
     })).resolves.toEqual({ mediaId: 'article-draft-id', imageCount: 0 })
     expect(calls.some((url) => url.includes('freepublish/submit'))).toBe(false)
     expect(calls.filter((url) => url.includes('draft/add'))).toHaveLength(1)

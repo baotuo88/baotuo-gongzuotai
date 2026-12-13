@@ -58,7 +58,9 @@ export class GraphicSessionRepository {
   }
 
   save(record: Omit<GraphicSessionRecord, 'updatedAt' | 'articleWorkflowJson'> & Partial<Pick<GraphicSessionRecord, 'articleWorkflowJson'>>): void {
-    const now = new Date().toISOString()
+    const previous = this.get()?.updatedAt
+    const previousMs = previous ? Date.parse(previous) : Number.NaN
+    const now = new Date(Math.max(Date.now(), Number.isFinite(previousMs) ? previousMs + 1 : 0)).toISOString()
     this.db.prepare(`
       INSERT INTO graphic_sessions (
         id, source_text, topic, page_count, text_pick, image_pick,

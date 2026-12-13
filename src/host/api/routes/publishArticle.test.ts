@@ -4,6 +4,7 @@ import type { ApiDeps, RegisterRoute } from './shared'
 
 const valid = {
   title: '公开合成示例', content: '合成的已确认正文', author: '虚构作者', digest: '合成摘要',
+  theme: 'editorial',
   coverDataUrl: `data:image/jpeg;base64,${Buffer.from('synthetic-cover').toString('base64')}`,
 }
 
@@ -38,6 +39,7 @@ describe('WeChat long-form draft route', () => {
     [{ ...valid, title: '标'.repeat(65) }, 400],
     [{ ...valid, content: ' ' }, 400],
     [{ ...valid, content: '字'.repeat(30_001) }, 413],
+    [{ ...valid, theme: 'https://example.invalid/theme' }, 400],
     [{ ...valid, coverDataUrl: 'https://example.invalid/cover.jpg' }, 400],
     [{ ...valid, coverDataUrl: valid.coverDataUrl.replace('image/jpeg', 'image/png') }, 400],
   ])('rejects invalid input without calling WeChat or recording an attempt (%#)', async (body, status) => {

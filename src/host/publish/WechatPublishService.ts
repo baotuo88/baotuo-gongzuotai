@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { WECHAT_ARTICLE_THEMES, type WechatArticleTheme } from '../../shared/wechatArticleThemes'
 
 export interface WechatChannelConfig {
   appId: string
@@ -26,6 +27,7 @@ export interface CreateWechatArticleDraftInput {
   digest?: string
   content: string
   coverDataUrl: string
+  theme?: WechatArticleTheme
 }
 
 export interface WechatDraftResult {
@@ -106,15 +108,35 @@ export function buildWechatComicHtml(input: {
   ].join('')
 }
 
-/** Convert reviewed plain-text long-form copy to safe, WeChat-friendly HTML. */
-export function buildWechatArticleHtml(content: string): string {
+/** Render a small safe Markdown subset using only built-in theme tokens. */
+export function buildWechatArticleHtml(content: string, themeId: WechatArticleTheme = 'classic'): string {
+  const theme = Object.hasOwn(WECHAT_ARTICLE_THEMES, themeId) ? WECHAT_ARTICLE_THEMES[themeId] : WECHAT_ARTICLE_THEMES.classic
   const blocks = content.replace(/\r\n?/g, '\n').trim().split(/\n{2,}/)
   const html = blocks.map((block) => {
-    const text = escapeHtml(block.trim()).replace(/\n/g, '<br />')
-    if (!text) return ''
-    return `<p style="margin:0 0 1.2em;font-size:16px;line-height:1.9;color:#333;word-break:break-word;">${text}</p>`
+    const trimmed = block.trim()
+    if (!trimmed) return ''
+    const heading = trimmed.match(/^(#{1,3})\s+([\s\S]*)$/)
+    if (heading) {
+      const level = Math.min(3, heading[1].length + 1)
+      const size = level === 2 ? 20 : level === 3 ? 18 : 16
+      return `<h${level} style="margin:24px 0 10px;color:${theme.accent};font-size:${size}px;line-height:1.5;">${renderWechatInline(heading[2], theme)}</h${level}>`
+    }
+    if (/^[-*]\s+/.test(trimmed)) {
+      const items = trimmed.split('\n').map((line) => line.match(/^[-*]\s+(.*)$/)).filter(Boolean)
+      if (items.length === trimmed.split('\n').length) return `<ul style="margin:0 0 1em;padding-left:1.5em;">${items.map((item) => `<li style="margin:0 0 .5em;">${renderWechatInline(item![1], theme)}</li>`).join('')}</ul>`
+    }
+    if (trimmed.startsWith('> ')) return `<blockquote style="margin:16px 0;padding:10px 16px;border-left:3px solid ${theme.accent};background:${theme.quoteBackground};color:${theme.secondary};">${trimmed.split('\n').map((line) => renderWechatInline(line.replace(/^>\s?/, ''), theme)).join('<br />')}</blockquote>`
+    if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) return `<hr style="border:0;border-top:1px solid ${theme.border};margin:24px 0;" />`
+    const text = trimmed.split('\n').map((line) => renderWechatInline(line, theme)).join('<br />')
+    return `<p style="margin:0 0 1.2em;text-align:${theme.align};font-size:16px;line-height:1.9;color:${theme.text};word-break:break-word;">${text}</p>`
   }).filter(Boolean).join('')
-  return `<section style="font-family:'PingFang SC','Microsoft YaHei',sans-serif;color:#333;line-height:1.9;word-break:break-word;">${html}</section>`
+  return `<section style="padding:20px 14px;font-family:${theme.font};color:${theme.text};background:${theme.background};line-height:1.9;word-break:break-word;">${html}</section>`
+}
+
+function renderWechatInline(text: string, theme: typeof WECHAT_ARTICLE_THEMES[WechatArticleTheme]): string {
+  return escapeHtml(text)
+    .replace(/\*\*([^*]+)\*\*/g, `<strong style="color:${theme.accent};font-weight:bold;">$1</strong>`)
+    .replace(/`([^`]+)`/g, `<code style="padding:2px 5px;background:${theme.quoteBackground};color:${theme.accent};">$1</code>`)
 }
 
 class WechatApiError extends Error {
@@ -203,6 +225,8 @@ export class WechatPublishService {
     if (title.length > 64) throw new Error('公众号文章标题不能超过 64 字')
     if (!content) throw new Error('公众号文章正文不能为空')
     if (content.length > 30_000) throw new Error('公众号文章正文不能超过 30000 字')
+    const theme = input.theme ?? 'classic'
+    if (!Object.hasOwn(WECHAT_ARTICLE_THEMES, theme)) throw new Error('公众号排版主题无效')
     const cover = decodeImageDataUrl(input.coverDataUrl, 2 * 1024 * 1024)
     if (cover.mimeType !== 'image/jpeg') throw new Error('公众号封面必须转换为 JPEG')
     return this.withTokenRetry(async (token) => {
@@ -214,7 +238,7 @@ export class WechatPublishService {
           title: title.slice(0, 64),
           author: input.author?.trim().slice(0, 16) || undefined,
           digest: input.digest?.trim().slice(0, 120) || undefined,
-          content: buildWechatArticleHtml(content),
+          content: buildWechatArticleHtml(content, theme),
           thumb_media_id: thumbMediaId,
           need_open_comment: 0,
           only_fans_can_comment: 0,

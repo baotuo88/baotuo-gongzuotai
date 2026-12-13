@@ -27,7 +27,9 @@ Compose 使用 `ghcr.io/baotuo88/baotuo-gongzuotai:latest`。每次发布新版�
 
 ## 配置模型 API
 
-首次登录后，进入设置中心添加 OpenAI 兼容文本或图片服务，填写服务地址、密钥与模型名称。密钥只发送到后端，并保存在私有 SQLite 配置中；不要放进 `.env`、浏览器代码、镜像或 Git 仓库。ComfyUI、自定义 TTS 与公众号能力可按各自服务情况配置。
+首次登录后，进入设置中心添加文字、图片或语音服务，填写服务地址、密钥与模型名称。文字模型可使用 OpenAI 兼容接口（包括 Muse2API 对话）；图片模型支持 OpenAI 兼容接口或 Muse2API 异步任务模式。Muse2API 需自行部署并在表单中选择对应接口协议；参考图编辑暂由 OpenAI 兼容编辑端点或 ComfyUI 处理。密钥只发送到后端，并保存在私有 SQLite 配置中；不要放进 `.env`、浏览器代码、镜像或 Git 仓库。ComfyUI、自定义 TTS 与公众号能力可按各自服务情况配置。
+
+使用远程文字或图片服务时，提示词、文章素材或图片会发送到你所配置的服务端；请先确认该服务的隐私与保留策略。Muse2API 仅接入对话与图片，不参与视频生成；视频仍由本机 Chromium / ComfyUI 出帧与 FFmpeg 本地合成。
 
 视频出片在容器内由 Chromium 与 FFmpeg 本地渲染。它需要足够的 CPU、内存和临时磁盘空间；ComfyUI 图片出帧则需要容器能够访问所配置的 ComfyUI 服务。模型 API 或 ComfyUI 的网络可达性取决于容器所在网络。
 

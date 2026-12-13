@@ -1,5 +1,6 @@
 import { ComfyUIProvider } from './ComfyUIProvider'
 import { OpenAICompatImageProvider } from './OpenAICompatImageProvider'
+import { Muse2ApiImageProvider } from './Muse2ApiImageProvider'
 import type {
   Backend,
   ComfyUiConfig,
@@ -36,7 +37,9 @@ export class ImageGenService {
 
   constructor(config: ImageGenServiceConfig = {}) {
     if (config.llm) {
-      this.providers.set('llm', new OpenAICompatImageProvider(config.llm))
+      this.providers.set('llm', config.llm.protocol === 'muse2api'
+        ? new Muse2ApiImageProvider(config.llm)
+        : new OpenAICompatImageProvider(config.llm))
     }
     if (config.comfyui) {
       this.providers.set('comfyui', new ComfyUIProvider(config.comfyui))
@@ -53,7 +56,10 @@ export class ImageGenService {
       return new ComfyUIProvider(backend.comfyui)
     }
     if (backend.kind === 'llm-image' && backend.llm?.baseUrl && backend.llm?.apiKey && backend.llm?.model) {
-      return new OpenAICompatImageProvider({ baseUrl: backend.llm.baseUrl, apiKey: backend.llm.apiKey, model: backend.llm.model })
+      const config = { baseUrl: backend.llm.baseUrl, apiKey: backend.llm.apiKey, model: backend.llm.model, protocol: backend.llm.protocol }
+      return backend.llm.protocol === 'muse2api'
+        ? new Muse2ApiImageProvider(config)
+        : new OpenAICompatImageProvider(config)
     }
     return null
   }
@@ -102,6 +108,9 @@ export class ImageGenService {
   private buildProviderWithModel(backendId: string, model: string): ImageGenProvider | null {
     const backend = this.backendConfigs.get(backendId)
     if (backend?.kind !== 'llm-image' || !backend.llm?.baseUrl || !backend.llm?.apiKey) return null
-    return new OpenAICompatImageProvider({ baseUrl: backend.llm.baseUrl, apiKey: backend.llm.apiKey, model })
+    const config = { baseUrl: backend.llm.baseUrl, apiKey: backend.llm.apiKey, model, protocol: backend.llm.protocol }
+    return backend.llm.protocol === 'muse2api'
+      ? new Muse2ApiImageProvider(config)
+      : new OpenAICompatImageProvider(config)
   }
 }

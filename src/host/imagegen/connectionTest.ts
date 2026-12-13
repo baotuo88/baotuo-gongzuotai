@@ -9,7 +9,7 @@ import { providerRouteOf, type LlmService } from '../textgen/types'
 export interface ConnectionTestInput {
   kind?: string
   backendId?: string
-  llm?: { baseUrl: string; apiKey: string; model: string }
+  llm?: { baseUrl: string; apiKey: string; model: string; protocol?: 'openai' | 'muse2api' }
   comfyui?: { server: string }
   text?: { provider?: string; model: string; baseUrl?: string; apiKey?: string }
   tts?: { protocol?: string; baseUrl: string; apiKey?: string; model?: string; voicesUrl?: string }
@@ -50,20 +50,29 @@ async function testComfyUI(server: string): Promise<ConnectionTestResult> {
 }
 
 /** Probe an OpenAI-compatible images API with a minimal models/endpoint ping. */
-async function testLlmImage(config: { baseUrl: string; apiKey: string; model: string }): Promise<ConnectionTestResult> {
+async function testLlmImage(config: { baseUrl: string; apiKey: string; model: string; protocol?: 'openai' | 'muse2api' }): Promise<ConnectionTestResult> {
   const base = config.baseUrl.trim().replace(/\/+$/, '')
   if (!base) return { ok: false, kind: 'llm-image', message: '未填写 Base URL' }
   const started = Date.now()
   try {
     // A bare GET on the base URL is enough to confirm the endpoint is reachable
     // and credentialed (many gateways return 401 without a key, 404/200 with).
-    const response = await fetch(base, {
+    const target = config.protocol === 'muse2api' ? `${base}/models` : base
+    const response = await fetch(target, {
       headers: config.apiKey ? { authorization: `Bearer ${config.apiKey}` } : {},
       signal: AbortSignal.timeout(8000),
     })
     const latencyMs = Date.now() - started
     if (response.status === 401 || response.status === 403) {
       return { ok: false, kind: 'llm-image', message: `认证失败（HTTP ${response.status}），请检查 API Key`, latencyMs }
+    }
+    if (config.protocol === 'muse2api') {
+      if (!response.ok) return { ok: false, kind: 'llm-image', message: `Muse2API 模型接口返回 HTTP ${response.status}，请检查 Base URL 与服务状态`, latencyMs }
+      const payload = await response.json().catch(() => null) as { data?: Array<{ id?: unknown }> } | null
+      const models = Array.isArray(payload?.data) ? payload.data.flatMap((item) => typeof item.id === 'string' ? [item.id] : []) : []
+      if (!models.length) return { ok: false, kind: 'llm-image', message: 'Muse2API 已连接，但模型列表格式无效或为空', latencyMs }
+      if (!models.includes(config.model)) return { ok: false, kind: 'llm-image', message: `Muse2API 可达，但模型「${config.model}」不在 /models 列表中`, latencyMs }
+      return { ok: true, kind: 'llm-image', message: `Muse2API 图片接口可达，模型「${config.model}」已列出`, latencyMs }
     }
     // 2xx or 404 both mean the host is reachable and routed correctly.
     return { ok: true, kind: 'llm-image', message: `图片 API 可达（HTTP ${response.status}）`, latencyMs }

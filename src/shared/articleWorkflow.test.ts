@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ARTICLE_VERSION_LIMIT, confirmArticleStage, editArticleStage, emptyArticleWorkflow, inspectArticle, invalidateArticleWorkflow, normalizeArticleWorkflow, parseArticleWorkflow, restoreArticleVersion, saveArticleVersion } from './articleWorkflow'
+import { ARTICLE_LENGTHS, ARTICLE_VERSION_LIMIT, confirmArticleStage, editArticleStage, emptyArticleWorkflow, inspectArticle, invalidateArticleWorkflow, normalizeArticleWorkflow, parseArticleWorkflow, restoreArticleVersion, saveArticleVersion } from './articleWorkflow'
 
 describe('公众号长文审核状态机', () => {
   it('requires non-empty human confirmation before progressing', () => {
@@ -46,7 +46,7 @@ describe('公众号长文审核状态机', () => {
       stage: 8,
     }
     const saved = saveArticleVersion(approved, { id: 'v1', name: '专业版', createdAt: '2026-12-13T00:00:00.000Z' })
-    expect(saved.versions).toEqual([expect.objectContaining({ id: 'v1', name: '专业版', content: '完整文章草稿', style: 'clear' })])
+    expect(saved.versions).toEqual([expect.objectContaining({ id: 'v1', name: '专业版', content: '完整文章草稿', style: 'clear', length: 'standard', archetype: 'explainer' })])
     const unapproved = { ...approved, approved: Array(9).fill(false) }
     expect(saveArticleVersion(unapproved, { id: 'v2', name: '未审核', createdAt: '' })).toBe(unapproved)
 
@@ -96,5 +96,43 @@ describe('公众号长文审核状态机', () => {
     expect(reviewed.paragraphReviews[0]).toMatchObject({ status: 'verified', sourceIds: ['source-1'] })
     expect(reviewed.paragraphReviews[1]).toMatchObject({ status: 'pending', sourceIds: [] })
     expect(normalizeArticleWorkflow({ ...reviewed, drafts: [...reviewed.drafts.slice(0, 7), '新增段落。\n\n第二段。', reviewed.drafts[8]] }).paragraphReviews[0]?.status).toBe('pending')
+  })
+
+  it('adds a transparent local warning when selected length or article structure is far off target', () => {
+    const short = inspectArticle('一小段合成正文。', { length: 'inDepth', archetype: 'report' })
+    expect(short.checks.find((item) => item.id === 'length')).toMatchObject({ status: 'warning' })
+    expect(short.checks.find((item) => item.id === 'structure')).toMatchObject({ status: 'warning' })
+    const sufficientlyStructured = inspectArticle('# 标题\n\n## 背景\n\n正文\n\n## 结论\n\n结语', { length: 'concise', archetype: 'report' })
+    expect(sufficientlyStructured.checks.find((item) => item.id === 'structure')?.detail).toContain('检测到 3 个小标题')
+    expect(sufficientlyStructured.checks.find((item) => item.id === 'length')?.detail).toContain(ARTICLE_LENGTHS.concise.target)
+  })
+
+  it('checks citation numbers and paragraph review coverage without claiming factual verification', () => {
+    const sources = [{ id: 's1', title: '合成公开报告', url: 'https://example.invalid/report', excerpt: '' }]
+    const missing = inspectArticle('第一段有公开数据。', { sources })
+    expect(missing.checks.find((item) => item.id === 'citations')).toMatchObject({ status: 'warning' })
+    expect(missing.checks.find((item) => item.id === 'paragraph-review')).toMatchObject({ status: 'warning' })
+
+    const invalid = inspectArticle('第一段【来源 2】。', { sources })
+    expect(invalid.checks.find((item) => item.id === 'citations')?.detail).toContain('不在已登记')
+
+    const reviewed = inspectArticle('第一段【来源 1】。', {
+      sources,
+      paragraphReviews: [{ paragraph: '第一段【来源 1】。', status: 'verified', sourceIds: ['s1'], note: '', checkedAt: '' }],
+    })
+    expect(reviewed.checks.find((item) => item.id === 'citations')).toMatchObject({ status: 'review' })
+    expect(reviewed.checks.find((item) => item.id === 'paragraph-review')?.detail).toContain('1 段已核验')
+  })
+
+  it('flags exact repeated long paragraphs with deterministic local rules', () => {
+    const paragraph = '这是一段长度足够用于检测的重复内容，请编辑者核对是否无意复制。'
+    const report = inspectArticle(`${paragraph}\n\n${paragraph}`)
+    expect(report.checks.find((item) => item.id === 'repetition')).toMatchObject({ status: 'warning' })
+  })
+
+  it('round-trips article profile with versions and safely defaults unknown profiles', () => {
+    const workflow = { ...emptyArticleWorkflow(), archetype: 'narrative' as const, length: 'concise' as const }
+    expect(normalizeArticleWorkflow(workflow)).toMatchObject({ archetype: 'narrative', length: 'concise' })
+    expect(normalizeArticleWorkflow({ ...workflow, archetype: 'made-up', length: 'huge' })).toMatchObject({ archetype: 'explainer', length: 'standard' })
   })
 })

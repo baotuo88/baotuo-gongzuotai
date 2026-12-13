@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import type { WechatChannelConfig } from '../../publish/WechatPublishService'
 import { decodeImageDataUrl } from '../../publish/WechatPublishService'
 import { error, json, type ApiDeps, type RegisterRoute } from './shared'
+import { WECHAT_ARTICLE_THEMES, type WechatArticleTheme } from '../../../shared/wechatArticleThemes'
 
 /** WeChat channel settings, connection test, comic pack export, and draft sync. */
 export function registerPublishRoutes(deps: ApiDeps, register: RegisterRoute) {
@@ -137,7 +138,7 @@ export function registerPublishRoutes(deps: ApiDeps, register: RegisterRoute) {
 
   register('/api/paipiange.wechat.article-draft', ['POST'], async (request) => {
     const body = await request.json().catch(() => null) as {
-      title?: unknown; author?: unknown; digest?: unknown; content?: unknown; coverDataUrl?: unknown
+      title?: unknown; author?: unknown; digest?: unknown; content?: unknown; coverDataUrl?: unknown; theme?: unknown
     } | null
     if (!body || typeof body.title !== 'string' || typeof body.content !== 'string' || typeof body.coverDataUrl !== 'string') {
       return error('公众号长文草稿参数不完整')
@@ -147,6 +148,7 @@ export function registerPublishRoutes(deps: ApiDeps, register: RegisterRoute) {
     if (!title || title.length > 64) return error('文章标题不能为空且不能超过 64 字')
     if (!content) return error('公众号文章正文不能为空')
     if (content.length > 30_000) return error('公众号文章正文不能超过 30000 字', 413)
+    if (body.theme !== undefined && (typeof body.theme !== 'string' || !Object.hasOwn(WECHAT_ARTICLE_THEMES, body.theme))) return error('公众号排版主题无效')
     try {
       const cover = decodeImageDataUrl(body.coverDataUrl, 2 * 1024 * 1024)
       if (cover.mimeType !== 'image/jpeg') return error('公众号封面必须转换为 JPEG')
@@ -167,6 +169,7 @@ export function registerPublishRoutes(deps: ApiDeps, register: RegisterRoute) {
         digest: typeof body.digest === 'string' ? body.digest.slice(0, 120) : undefined,
         content,
         coverDataUrl: body.coverDataUrl,
+        theme: typeof body.theme === 'string' ? body.theme as WechatArticleTheme : 'classic',
       })
       publish.finishAttempt(attempt.id, { status: 'success', mediaId: result.mediaId, result: { contentLength: content.length } })
       return json({ result, attemptId: attempt.id })

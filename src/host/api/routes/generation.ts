@@ -52,7 +52,7 @@ export function registerGenerationRoutes(deps: ApiDeps, register: RegisterRoute)
   register('/api/paipiange.imagegen', ['GET', 'PUT'], async (request) => {
       if (request.method === 'PUT') {
         const body = await request.json().catch(() => null) as {
-          llm?: { baseUrl: string; apiKey: string; model: string }
+          llm?: { baseUrl: string; apiKey: string; model: string; protocol?: 'openai' | 'muse2api' }
           comfyui?: { server: string; checkpoint?: string; unet?: string; clip?: string; vae?: string }
         } | null
         if (!body) return error('请求体无效')
@@ -671,7 +671,7 @@ export function registerGenerationRoutes(deps: ApiDeps, register: RegisterRoute)
         const body = await request.json().catch(() => null) as {
           name?: string
           kind?: 'llm-text' | 'llm-image' | 'comfyui' | 'tts'
-          llm?: { baseUrl: string; apiKey: string; model: string; models?: string[] }
+          llm?: { baseUrl: string; apiKey: string; model: string; models?: string[]; protocol?: 'openai' | 'muse2api' }
           text?: { provider?: string; baseUrl?: string; apiKey?: string; model: string; models?: string[] }
           comfyui?: { server: string; checkpoint?: string; unet?: string; clip?: string; vae?: string }
           tts?: {
@@ -706,6 +706,7 @@ export function registerGenerationRoutes(deps: ApiDeps, register: RegisterRoute)
           }
         } else {
           if (!body.llm?.baseUrl || !body.llm?.apiKey || !body.llm?.model) return error('LLM 配置缺少 baseUrl/apiKey/model')
+          if (body.llm.protocol !== undefined && body.llm.protocol !== 'openai' && body.llm.protocol !== 'muse2api') return error('图片接口协议无效')
         }
         const created = settings.createBackend({
           name: body.name.trim(),
@@ -725,7 +726,7 @@ export function registerGenerationRoutes(deps: ApiDeps, register: RegisterRoute)
       // PATCH
       const body = await request.json().catch(() => null) as {
         name?: string
-        llm?: { baseUrl: string; apiKey: string; model: string; models?: string[] }
+        llm?: { baseUrl: string; apiKey: string; model: string; models?: string[]; protocol?: 'openai' | 'muse2api' }
         text?: { provider?: string; baseUrl?: string; apiKey?: string; model: string; models?: string[] }
         comfyui?: { server: string; checkpoint?: string; unet?: string; clip?: string; vae?: string }
         tts?: {
@@ -745,7 +746,7 @@ export function registerGenerationRoutes(deps: ApiDeps, register: RegisterRoute)
       const existing = settings.listBackendsWithSecrets().find((b) => b.id === id)
       const patch: {
         name?: string
-        llm?: { baseUrl: string; apiKey: string; model: string; models?: string[] }
+        llm?: { baseUrl: string; apiKey: string; model: string; models?: string[]; protocol?: 'openai' | 'muse2api' }
         text?: { provider?: string; baseUrl?: string; apiKey?: string; model: string; models?: string[] }
         comfyui?: { server: string; checkpoint?: string; unet?: string; clip?: string; vae?: string }
         tts?: {
@@ -786,7 +787,7 @@ export function registerGenerationRoutes(deps: ApiDeps, register: RegisterRoute)
       const body = await request.json().catch(() => null) as {
         kind?: string
         backendId?: string
-        llm?: { baseUrl: string; apiKey: string; model: string }
+        llm?: { baseUrl: string; apiKey: string; model: string; protocol?: 'openai' | 'muse2api' }
         comfyui?: { server: string }
         text?: { provider?: string; baseUrl?: string; apiKey?: string; model: string }
         tts?: { protocol?: string; baseUrl: string; apiKey?: string; model?: string; voicesUrl?: string }

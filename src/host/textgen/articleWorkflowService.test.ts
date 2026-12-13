@@ -12,6 +12,8 @@ describe('公众号长文阶段输入与提示词', () => {
     const cited = articleStagePrompts(input, [{ id: 'reference-1', title: '虚构报告', url: '', excerpt: '报告摘录' }])
     expect(cited.user).toContain('报告摘录')
     expect(cited.system).toContain('【来源 1】')
+    expect(prompt.system).toContain('目标篇幅：约 1,500–2,500 个汉字')
+    expect(prompt.user).toContain('解释说明')
   })
 
   it.each([
@@ -21,6 +23,8 @@ describe('公众号长文阶段输入与提示词', () => {
     [{ ...valid, baseUrl: 'https://example.invalid' }, '不要在生成请求中提交凭证'],
     [{ ...valid, style: 'unknown' }, '写作风格无效'],
     [{ ...valid, styleInstruction: 'x'.repeat(4001) }, '最多 4000 字'],
+    [{ ...valid, length: 'unbounded' }, '文章篇幅选项无效'],
+    [{ ...valid, archetype: 'invented' }, '文章类型选项无效'],
   ])('rejects invalid or credential-bearing input', (input, message) => {
     expect(() => validateArticleStageInput(input)).toThrow(message)
   })

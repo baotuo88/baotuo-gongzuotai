@@ -94,8 +94,11 @@ export function BackendManager({ onToast }: { onToast: Toast }) {
       ...EMPTY_FORM,
       name: preset.name,
       kind: preset.kind,
-      baseUrl: preset.baseUrl,
-      model: preset.modelHint,
+      baseUrl: preset.kind === 'llm-image' ? preset.baseUrl : '',
+      model: preset.kind === 'llm-image' ? preset.modelHint : '',
+      imageProtocol: preset.protocol ?? 'openai',
+      textBaseUrl: preset.kind === 'llm-text' ? preset.baseUrl : '',
+      textModel: preset.kind === 'llm-text' ? preset.modelHint : '',
       apiKey: '',
     })
   }
