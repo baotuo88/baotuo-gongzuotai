@@ -46,6 +46,10 @@ describe('公众号长文审核状态机', () => {
       stage: 8,
     }
     const saved = saveArticleVersion(approved, { id: 'v1', name: '专业版', createdAt: '2026-12-13T00:00:00.000Z' })
+    const changed = parseArticleWorkflow(JSON.stringify(invalidateArticleWorkflow(saved)))
+    expect(changed.versions).toEqual(saved.versions)
+    expect(changed.approved[7]).toBe(false)
+    expect(changed.stale[7]).toBe(true)
     expect(saved.versions).toEqual([expect.objectContaining({ id: 'v1', name: '专业版', content: '完整文章草稿', style: 'clear', length: 'standard', archetype: 'explainer' })])
     const unapproved = { ...approved, approved: Array(9).fill(false) }
     expect(saveArticleVersion(unapproved, { id: 'v2', name: '未审核', createdAt: '' })).toBe(unapproved)

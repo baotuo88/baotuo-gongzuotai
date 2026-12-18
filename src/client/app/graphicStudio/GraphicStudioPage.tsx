@@ -9,7 +9,8 @@
  */
 
 import { ArrowLeft, Sparkle, ImageSquare, TrashSimple, ArrowSquareOut, DownloadSimple, X, Lightbulb, PaperPlaneTilt } from '@phosphor-icons/react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react'
+import { GraphicDraftSaver, type DraftStatus } from './graphicDraft'
 import {
   generateStoryboard,
   generateGraphicArticleStage,
@@ -30,7 +31,6 @@ import {
   suggestInspirations,
   type Backend,
   type ArticleWorkflowState,
-  type GraphicSession,
   type StoryboardResult,
   type StoryboardPage,
 } from '../hostClient'
@@ -105,7 +105,7 @@ interface PageRecord {
   error?: string
 }
 
-export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack: () => void; onToast: Toast; onOpenSettings?: () => void }) {
+export function GraphicStudioPage({ onBack, onToast, onOpenSettings, leaveRef }: { onBack: () => void; onToast: Toast; onOpenSettings?: () => void; leaveRef?: Ref<() => Promise<boolean>> }) {
   const [sourceText, setSourceText] = useState('')
   const [topic, setTopic] = useState('')
   const [pageCount, setPageCount] = useState(4)
@@ -125,8 +125,7 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
   const [articleGenerating, setArticleGenerating] = useState(false)
   const [articleStyleComparison, setArticleStyleComparison] = useState<{ signature: string; variants: Array<{ style: keyof typeof ARTICLE_STYLES; text: string; error: string }> } | null>(null)
   const [articlePackageExporting, setArticlePackageExporting] = useState(false)
-  const [articleSaveMessage, setArticleSaveMessage] = useState('')
-  const [articleSaveState, setArticleSaveState] = useState<'saved' | 'saving' | 'failed'>('saved')
+  const [{ state: articleSaveState, message: articleSaveMessage }, setSaveStatus] = useState<DraftStatus>({ state: 'saved' })
   const articleAbortRef = useRef<AbortController | null>(null)
   const articleRevisionRef = useRef(0)
   const [storyboard, setStoryboard] = useState<StoryboardResult | null>(null)
@@ -139,42 +138,49 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
   const [publishingArticle, setPublishingArticle] = useState(false)
   const [referenceImages, setReferenceImages] = useState<string[]>([])
   const [sessionId, setSessionId] = useState('')
-  const [restoredFlag, setRestoredFlag] = useState(false)
-  const [loaded, setLoaded] = useState(false)
+  const [saver, setSaver] = useState<GraphicDraftSaver | null>(null)
+  const loaded = saver !== null
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [loadAttempt, setLoadAttempt] = useState(0)
   const pagesRef = useRef<PageRecord[]>(pages)
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
-  const restoredTextPickRef = useRef('')
-  const restoredImagePickRef = useRef('')
-  const pendingSaveRef = useRef<Promise<void>>(Promise.resolve())
-  const sessionUpdatedAtRef = useRef<string | null>(null)
-  const saveRevisionRef = useRef(0)
-  const persistSession = useCallback((session: GraphicSession) => {
-    const queued = pendingSaveRef.current.catch(() => {}).then(async () => {
-      const updatedAt = await saveGraphicSession(session, sessionUpdatedAtRef.current)
-      if (updatedAt) sessionUpdatedAtRef.current = updatedAt
+
+  useLayoutEffect(() => {
+    saver?.update({
+      sourceText, topic, pageCount, textPick, imagePick, storyboard, sessionId, articleWorkflow,
+      pages: pages.map(({ page, assetId, error }) => ({ page, assetId, error })),
     })
-    pendingSaveRef.current = queued
-    return queued
-  }, [])
+  }, [saver, sourceText, topic, pageCount, textPick, imagePick, storyboard, sessionId, articleWorkflow, pages])
+
+  useImperativeHandle(leaveRef, () => async () => {
+    if (!saver?.dirty) return true
+    try {
+      await saver.flush()
+      return true
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : '草稿保存失败。'
+      return window.confirm(message + '\n确定放弃未保存的修改并离开吗？')
+    }
+  }, [saver])
 
   useEffect(() => {
-    let cancelled = false
-    listBackends().then((list) => {
-      if (cancelled) return
-      const text = list.filter((b) => b.kind === 'llm-text')
-      const image = list.filter((b) => b.kind === 'llm-image' || b.kind === 'comfyui')
-      setTextBackends(text)
-      setImageBackends(image)
-    }).catch(() => {
-      if (!cancelled) {
-        setTextBackends([])
-        setImageBackends([])
-      }
-    })
-    return () => {
-      cancelled = true
+    if (!saver) return
+    const warn = (event: BeforeUnloadEvent) => {
+      if (!saver.dirty) return
+      event.preventDefault()
+      event.returnValue = true
     }
-  }, [])
+    const flushWhenHidden = () => {
+      if (document.hidden && saver.dirty) void saver.flush().catch(() => {})
+    }
+    window.addEventListener('beforeunload', warn)
+    document.addEventListener('visibilitychange', flushWhenHidden)
+    return () => {
+      saver.cancelTimer()
+      window.removeEventListener('beforeunload', warn)
+      document.removeEventListener('visibilitychange', flushWhenHidden)
+    }
+  }, [saver])
 
   useEffect(() => {
     let cancelled = false
@@ -188,53 +194,6 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
     })
     return () => { cancelled = true }
   }, [])
-
-  // 统一合并「恢复的 pick」与「已加载的后端列表」，消除两个异步操作（加载后端 /
-  // 恢复会话）完成顺序不定带来的竞态：无论谁先完成，最终 pick 都是「恢复值（若
-  // 其后端仍存在）否则回退到第一个后端」，且用户之后手动改选不会被覆盖。
-  useEffect(() => {
-    setTextPick((prev) => {
-      const desired = restoredFlag ? restoredTextPickRef.current : prev
-      return textBackends.some((b) => b.id === decodePick(desired)?.groupId) ? desired : pickDefault(textBackends)
-    })
-    setImagePick((prev) => {
-      const desired = restoredFlag ? restoredImagePickRef.current : prev
-      return imageBackends.some((b) => b.id === decodePick(desired)?.groupId) ? desired : pickDefault(imageBackends)
-    })
-  }, [textBackends, imageBackends, restoredFlag])
-
-  // 状态变化时自动保存到后端会话（防抖，剥离 busy 瞬态，恢复完成前不写）。
-  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  useEffect(() => {
-    if (!loaded) return
-    const saveRevision = ++saveRevisionRef.current
-    setArticleSaveState('saving')
-    if (saveTimer.current) clearTimeout(saveTimer.current)
-    saveTimer.current = setTimeout(() => {
-      setArticleSaveState('saving')
-      persistSession({
-        sourceText,
-        topic,
-        pageCount,
-        textPick,
-        imagePick,
-        storyboard,
-        pages: pages.map((p) => ({ page: p.page, assetId: p.assetId, error: p.error })),
-        sessionId,
-        articleWorkflow,
-      }).then(() => {
-        if (saveRevision === saveRevisionRef.current) { setArticleSaveState('saved'); setArticleSaveMessage('') }
-      }).catch(() => {
-        if (saveRevision === saveRevisionRef.current) {
-          setArticleSaveState('failed')
-          setArticleSaveMessage('草稿可能已在另一个标签页更新。请刷新后再继续，避免覆盖较新的内容。')
-        }
-      })
-    }, 300)
-    return () => {
-      if (saveTimer.current) clearTimeout(saveTimer.current)
-    }
-  }, [loaded, sourceText, topic, pageCount, textPick, imagePick, storyboard, pages, sessionId, articleWorkflow, persistSession])
 
   useEffect(() => () => articleAbortRef.current?.abort(), [])
 
@@ -296,22 +255,27 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
   // 挂载时从后端恢复会话，并回填后台进行中/已完成的生图结果。
   useEffect(() => {
     let cancelled = false
-    getGraphicSession()
-      .then(async (session) => {
+    Promise.all([getGraphicSession(), listBackends().catch(() => [])])
+      .then(async ([session, list]) => {
         if (cancelled) return
-        setLoaded(true)
+        const text = list.filter((b) => b.kind === 'llm-text')
+        const image = list.filter((b) => b.kind === 'llm-image' || b.kind === 'comfyui')
+        const pick = (backends: Backend[], saved = '') => backends.some((b) => b.id === decodePick(saved)?.groupId)
+          ? saved : pickDefault(backends)
+        setTextBackends(text)
+        setImageBackends(image)
+        setTextPick(pick(text, session?.textPick))
+        setImagePick(pick(image, session?.imagePick))
+        setSaver(new GraphicDraftSaver(session?.updatedAt ?? null, saveGraphicSession, setSaveStatus))
         if (!session) return
         setSourceText(session.sourceText)
         setTopic(session.topic)
         setPageCount(session.pageCount)
-        restoredTextPickRef.current = session.textPick
-        restoredImagePickRef.current = session.imagePick
-        setRestoredFlag(true)
         setStoryboard(session.storyboard)
         setPages(session.pages.map((p) => ({ page: p.page, assetId: p.assetId, error: p.error })))
         setWarnings(session.storyboard?.warnings ?? [])
         setSessionId(session.sessionId)
-        sessionUpdatedAtRef.current = session.updatedAt ?? null
+        pagesRef.current = session.pages
         setArticleWorkflow(session.articleWorkflow)
         if (session.sessionId && session.pages.some((p) => !p.assetId)) {
           const stillRunning = await refreshFromTasks(session.sessionId)
@@ -319,12 +283,12 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
         }
       })
       .catch(() => {
-        if (!cancelled) setLoaded(true)
+        if (!cancelled) setLoadFailed(true)
       })
     return () => {
       cancelled = true
     }
-  }, [refreshFromTasks, startPolling])
+  }, [refreshFromTasks, startPolling, loadAttempt])
 
   const textGroups = useMemo<ModelGroup[]>(() => textBackends.map(backendToGroup), [textBackends])
   const imageGroups = useMemo<ModelGroup[]>(() => imageBackends.map(backendToGroup), [imageBackends])
@@ -400,14 +364,9 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
     const revision = articleRevisionRef.current
     try {
       const stage = articleWorkflow.stage
-      if (saveTimer.current) clearTimeout(saveTimer.current)
-      await persistSession({
-        sourceText, topic, pageCount, textPick, imagePick, storyboard,
-        pages: pages.map((page) => ({ page: page.page, assetId: page.assetId, error: page.error })),
-        sessionId, articleWorkflow,
-      })
+      const expectedUpdatedAt = await saver.flush()
       const text = await generateGraphicArticleStage({
-        stage, topic, sourceText,
+        stage, topic, sourceText, expectedUpdatedAt,
         previousDrafts: articleWorkflow.drafts.slice(0, stage),
         backendId: textBackend.id,
         model: textModelId || textBackend.text?.model,
@@ -435,9 +394,9 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
     const revision = articleRevisionRef.current
     const signature = JSON.stringify({ topic, sourceText, drafts: articleWorkflow.drafts.slice(0, 7), style: articleWorkflow.style, styleInstruction: articleWorkflow.styleInstruction, length: articleWorkflow.length, archetype: articleWorkflow.archetype, sources: articleWorkflow.sources })
     try {
-      if (saveTimer.current) clearTimeout(saveTimer.current)
-      await persistSession({ sourceText, topic, pageCount, textPick, imagePick, storyboard, pages: pages.map((page) => ({ page: page.page, assetId: page.assetId, error: page.error })), sessionId, articleWorkflow })
+      const expectedUpdatedAt = await saver.flush()
       const variants = await compareGraphicArticleStyles({
+        expectedUpdatedAt,
         stage: 7, topic, sourceText, previousDrafts: articleWorkflow.drafts.slice(0, 7), backendId: textBackend.id,
         model: textModelId || textBackend.text?.model, style: articleWorkflow.style,
         styleInstruction: articleWorkflow.styleInstruction, length: articleWorkflow.length,
@@ -464,12 +423,11 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
   }
 
   const exportArticlePackage = async () => {
-    if (articlePackageExporting || !articleWorkflow.approved[7] || articleWorkflow.stale[7]) return
+    if (!saver || articlePackageExporting || !articleWorkflow.approved[7] || articleWorkflow.stale[7]) return
     setArticlePackageExporting(true)
     try {
-      if (saveTimer.current) clearTimeout(saveTimer.current)
-      await persistSession({ sourceText, topic, pageCount, textPick, imagePick, storyboard, pages: pages.map((page) => ({ page: page.page, assetId: page.assetId, error: page.error })), sessionId, articleWorkflow })
-      const blob = await exportGraphicArticlePackage()
+      const expectedUpdatedAt = await saver.flush()
+      const blob = await exportGraphicArticlePackage(expectedUpdatedAt)
       const url = URL.createObjectURL(blob)
       const anchor = document.createElement('a')
       anchor.href = url
@@ -492,8 +450,7 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
     articleRevisionRef.current += 1
     articleAbortRef.current?.abort()
     setSourceText(value)
-    setArticleWorkflow((current) => ({ ...invalidateArticleWorkflow(current), versions: [] }))
-    setArticleCompareIds({ left: '', right: '' })
+    setArticleWorkflow(invalidateArticleWorkflow)
   }
 
   const updateTopic = (value: string) => {
@@ -501,8 +458,7 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
     articleRevisionRef.current += 1
     articleAbortRef.current?.abort()
     setTopic(value)
-    setArticleWorkflow((current) => ({ ...invalidateArticleWorkflow(current), versions: [] }))
-    setArticleCompareIds({ left: '', right: '' })
+    setArticleWorkflow(invalidateArticleWorkflow)
   }
 
   const exportFinalArticle = () => {
@@ -566,7 +522,7 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
     }
     setArticleWorkflow(next)
     setArticleVersionName('')
-    onToast(`已保存版本「${version.name}」`, 'success')
+    onToast(`已添加版本「${version.name}」，将随草稿保存`, 'info')
   }
 
   const selectedArticleStylePreset = articleStylePresets.find((preset) => preset.id === selectedArticleStylePresetId)
@@ -763,6 +719,14 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
   const active = pages[activeIndex]
   const doneCount = pages.filter((p) => p.assetId).length
 
+  if (!loaded) return (
+    <div className="pa-page pa-studio-page">
+      <p role="status">{loadFailed ? '草稿读取失败。请检查连接后重试，已有草稿不会被覆盖。' : '正在读取公众号草稿…'}</p>
+      {loadFailed && <button type="button" className="pa-secondary-button" onClick={() => { setLoadFailed(false); setLoadAttempt((n) => n + 1) }}>重新读取</button>}
+      <button type="button" className="pa-secondary-button" onClick={onBack}>返回</button>
+    </div>
+  )
+
   return (
     <div className="pa-page pa-studio-page">
       <div className="pa-studio-heading">
@@ -835,7 +799,8 @@ export function GraphicStudioPage({ onBack, onToast, onOpenSettings }: { onBack:
             <button type="button" className="pa-secondary-button" onClick={() => void saveFinalArticle()}>保存到作品库</button>
             <button type="button" className="pa-primary-button" onClick={() => setPublishingArticle(true)}>同步长文到公众号草稿</button>
           </>}
-          <span role="status" className="pa-graphic-save-state" data-state={articleSaveState} title={articleSaveMessage}>{articleSaveState === 'saving' ? '正在保存…' : articleSaveState === 'failed' ? articleSaveMessage || '保存失败，请刷新后重试' : '草稿已保存'}</span>
+          <span role="status" className="pa-graphic-save-state" data-state={articleSaveState}>{articleSaveState === 'saving' ? '正在保存…' : articleSaveState === 'failed' ? articleSaveMessage : '草稿已保存'}</span>
+          {articleSaveState === 'failed' && <button type="button" className="pa-secondary-button" onClick={() => void saver.flush().catch(() => {})}>重试保存</button>}
         </div>
         {articleWorkflow.stage === 7 && <div className="pa-graphic-article-style-compare-actions">
           <button type="button" className="pa-secondary-button" onClick={() => void compareArticleStyles()} disabled={!loaded || articleGenerating || articleWorkflow.approved.slice(0, 7).some((approved) => !approved)}>

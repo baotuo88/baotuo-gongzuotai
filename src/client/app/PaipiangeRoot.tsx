@@ -57,7 +57,15 @@ export function PaipiangeRoot() {
   const [comicTargetProjectId, setComicTargetProjectId] = useState<string | null>(null)
   const storybookDirty = useRef(false)
   const markStorybookDirty = useCallback((dirty: boolean) => { storybookDirty.current = dirty }, [])
-  const canLeaveStorybook = () => {
+  const graphicLeave = useRef<(() => Promise<boolean>) | null>(null)
+  const leavingGraphic = useRef(false)
+  const canLeaveStudio = async () => {
+    if (graphicLeave.current) {
+      if (leavingGraphic.current) return false
+      leavingGraphic.current = true
+      try { return await graphicLeave.current() }
+      finally { leavingGraphic.current = false }
+    }
     if (!storybookDirty.current) return true
     if (!window.confirm('童话书有未保存修改或正在提交的操作。确定离开？未保存编辑会丢失，后台任务仍会继续。')) return false
     storybookDirty.current = false
@@ -144,8 +152,8 @@ export function PaipiangeRoot() {
     mainRef.current?.focus({ preventScroll: true })
   }, [activePage, studio])
 
-  const navigate = (page: PageId) => {
-    if (!canLeaveStorybook()) return
+  const navigate = async (page: PageId) => {
+    if (!(await canLeaveStudio())) return false
     if (page === 'storybook') {
       setStorybookVisit(n => n + 1)
       setActivePage('storybook')
@@ -153,7 +161,7 @@ export function PaipiangeRoot() {
       setStorybookTarget(null)
       setSelectedCreation(null)
       setMobileOpen(false)
-      return
+      return true
     }
     if (page === 'comic') {
       setActivePage('comic')
@@ -161,7 +169,7 @@ export function PaipiangeRoot() {
       setComicTargetProjectId(null)
       setSelectedCreation(null)
       setMobileOpen(false)
-      return
+      return true
     }
     if (page === 'graphic') {
       // 公众号创作是独立工作台，直接打开 graphic studio。
@@ -169,16 +177,17 @@ export function PaipiangeRoot() {
       setStudio('graphic')
       setSelectedCreation(null)
       setMobileOpen(false)
-      return
+      return true
     }
     setActivePage(page)
     setStudio(null)
     setSelectedCreation(null)
     setMobileOpen(false)
+    return true
   }
 
-  const openStudio = (id: StudioId) => {
-    if (!canLeaveStorybook()) return
+  const openStudio = async (id: StudioId) => {
+    if (!(await canLeaveStudio())) return false
     setStorybookTarget(null)
     if (id === 'storybook') setStorybookVisit(n => n + 1)
     if (id === 'comic') setComicTargetProjectId(null)
@@ -189,10 +198,11 @@ export function PaipiangeRoot() {
     setTemplateResumeTask(null)
     setStudioInitialPrompt(null)
     setMobileOpen(false)
+    return true
   }
 
-  const openCreation = (creation: CreationRecord) => {
-    if (!canLeaveStorybook()) return
+  const openCreation = async (creation: CreationRecord) => {
+    if (!(await canLeaveStudio())) return false
     setActivePage('create')
     setStudio(creation.studio)
     setSelectedCreation(creation)
@@ -200,11 +210,12 @@ export function PaipiangeRoot() {
     setTemplateResumeTask(null)
     setStudioInitialPrompt(null)
     setMobileOpen(false)
+    return true
   }
 
   /** Resume a generation task: re-fill the matching studio form and open it. */
-  const resumeTask = (task: TaskRecord) => {
-    if (!canLeaveStorybook()) return
+  const resumeTask = async (task: TaskRecord) => {
+    if (!(await canLeaveStudio())) return
     const destination = resolveTaskResume(task)
     if (destination.kind === 'storybook') {
       setStorybookTarget({ bookId: destination.bookId, pageId: destination.pageId, key: task.id })
@@ -268,8 +279,8 @@ export function PaipiangeRoot() {
   }
 
   /** 提示词库「去图像工作台创作」：带提示词预设打开图像工作台。 */
-  const usePrompt = (preset: PromptPreset) => {
-    if (!canLeaveStorybook()) return
+  const usePrompt = async (preset: PromptPreset) => {
+    if (!(await canLeaveStudio())) return
     setSelectedCreation(null)
     setTemplateResumeTask(null)
     setStudioResumeTask(null)
@@ -319,7 +330,7 @@ export function PaipiangeRoot() {
     showToast('已换一条创作灵感', 'success')
   }
 
-  const search = (query: string) => {
+  const search = async (query: string) => {
     const normalized = query.trim().toLowerCase()
     if (!normalized) {
       showToast('请输入搜索关键词', 'warning')
@@ -329,21 +340,21 @@ export function PaipiangeRoot() {
     const template = homeTemplates.find((item) => `${item.name}${item.description}${item.category}`.toLowerCase().includes(normalized))
     const creation = creations.find((item) => `${item.title}${item.topic}${item.content}`.toLowerCase().includes(normalized))
     if (creation) {
-      openCreation(creation)
+      if (!(await openCreation(creation))) return
       showToast(`已打开创作：${creation.title}`, 'success')
     } else if (action) {
-      openStudio(action.id)
+      if (!(await openStudio(action.id))) return
       showToast(`已找到：${action.title}`, 'success')
     } else if (template) {
-      navigate('templates')
+      if (!(await navigate('templates'))) return
       showToast(`已找到模板：${template.name}`, 'success')
     } else {
       showToast('暂未找到匹配内容', 'warning')
     }
   }
 
-  const goBack = () => {
-    if (!canLeaveStorybook()) return
+  const goBack = async () => {
+    if (!(await canLeaveStudio())) return
     if (studio === 'storybook' || studio === 'comic') {
       setStudio(null)
       setStorybookTarget(null)
@@ -354,6 +365,7 @@ export function PaipiangeRoot() {
     if (studio) {
       setStudio(null)
       setSelectedCreation(null)
+      setStudioResumeTask(null)
     }
     else navigate('home')
   }
@@ -385,7 +397,7 @@ export function PaipiangeRoot() {
             <Suspense fallback={<div className="pa-page" role="status" aria-live="polite">正在加载工作台…</div>}>
             {activePage === 'home' && !studio && <HomePage inspirationIndex={inspirationIndex} activeCategory={activeCategory} creations={creations} carouselImages={carouselImages} carouselIntervalMs={carouselIntervalMs} homeTemplates={homeTemplates} onCategory={setActiveCategory} onShuffle={shuffleInspiration} onOpenStudio={openStudio} onOpenCreation={openCreation} onNavigate={navigate} onToast={showToast} />}
             {activePage === 'create' && !studio && <CreateHub onOpenStudio={openStudio} />}
-            {studio === 'graphic' && <GraphicStudioPage onBack={() => { setStudio(null); setSelectedCreation(null); setStudioResumeTask(null) }} onToast={showToast} onOpenSettings={() => navigate('settings')} />}
+            {studio === 'graphic' && <GraphicStudioPage leaveRef={graphicLeave} onBack={goBack} onToast={showToast} onOpenSettings={() => navigate('settings')} />}
             {studio === 'storybook' && <StorybookPage key={`${storybookTarget?.key ?? 'library'}:${storybookVisit}`} target={storybookTarget} onOpenSettings={() => navigate('settings')} onDirtyChange={markStorybookDirty} />}
             {studio === 'comic' && <ComicStudioPage targetProjectId={comicTargetProjectId} onOpenSettings={() => navigate('settings')} onToast={showToast} />}
             {studio && studio !== 'graphic' && studio !== 'storybook' && studio !== 'comic' && <StudioPage studio={studio} initialCreation={selectedCreation} resumeTask={studioResumeTask} initialPrompt={studioInitialPrompt ?? undefined} onResumeConsumed={() => setStudioResumeTask(null)} onBack={() => { setStudio(null); setSelectedCreation(null); setStudioResumeTask(null); setStudioInitialPrompt(null) }} onSave={saveCreation} onToast={showToast} onOpenSettings={() => navigate('settings')} />}

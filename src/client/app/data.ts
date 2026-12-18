@@ -1,5 +1,6 @@
 import {
   Article,
+  ArticleMedium,
   BookOpen,
   ChartBar,
   ClockCounterClockwise,
@@ -95,6 +96,7 @@ export interface QuickAction {
 export const navigation: NavItem[] = [
   { id: 'home', label: '首页', icon: House, group: 'create' },
   { id: 'create', label: 'AI 创作', icon: Sparkle, group: 'create' },
+  { id: 'graphic', label: '公众号创作', icon: ArticleMedium, group: 'create' },
   { id: 'comic', label: '手绘漫画', icon: Palette, group: 'create' },
   { id: 'storybook', label: '专属童话书', icon: BookOpen, group: 'create' },
   { id: 'templates', label: '模板与提示词', icon: TextAa, group: 'assets', matchPages: ['templates', 'prompts', 'inspiration'] },
@@ -135,6 +137,14 @@ export const quickActions: QuickAction[] = [
     icon: ImageSquare,
     category: '图片生成',
     art: 'river',
+  },
+  {
+    id: 'graphic',
+    title: '公众号创作',
+    description: '长文写作、图文分镜与公众号草稿同步',
+    icon: ArticleMedium,
+    category: '文章创作',
+    art: 'blossom',
   },
   {
     id: 'video',

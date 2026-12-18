@@ -44,7 +44,7 @@ const makeFixture = (exportService: unknown = { exportZip: vi.fn(), resolveAbsol
     deps,
     call: (payload: unknown) => callRoute('/api/paipiange.graphic.article-stage', 'POST', payload),
     compare: (payload: unknown) => callRoute('/api/paipiange.graphic.article-style-compare', 'POST', payload),
-    package: () => callRoute('/api/paipiange.graphic.article-package', 'POST', {}),
+    package: (payload = {}) => callRoute('/api/paipiange.graphic.article-package', 'POST', payload),
     session: (method: string, payload?: unknown) => callRoute('/api/paipiange.graphic.session', method, payload),
     callStyles: (method: string, payload?: unknown) => callRoute('/api/paipiange.graphic.article-styles', method, payload),
   }
@@ -121,11 +121,18 @@ describe('graphic article generation route', () => {
   })
 
   it('uses the session updatedAt revision to reject stale autosaves', async () => {
-    const { deps, session } = makeFixture()
+    const { deps, session, call, compare, package: exportPackage } = makeFixture()
     const current = { topic: valid.topic, sourceText: valid.sourceText, updatedAt: '2026-12-13T12:00:00.000Z' }
     vi.mocked(deps.graphicSessions.get).mockReturnValue(current as never)
     const payload = { sourceText: valid.sourceText, topic: valid.topic, pageCount: 4, textPick: '', imagePick: '', pagesJson: '[]', sessionId: '', articleWorkflowJson: '{}', expectedUpdatedAt: '2026-12-13T11:59:59.999Z' }
     expect((await session('PUT', payload)).status).toBe(409)
+    expect((await session('PUT', { ...payload, expectedUpdatedAt: null })).status).toBe(409)
+    const stale = { ...valid, expectedUpdatedAt: payload.expectedUpdatedAt }
+    expect((await call(stale)).status).toBe(409)
+    expect((await compare({ ...stale, stage: 7, styles: ['warm', 'clear'], previousDrafts: Array(7).fill('草稿') })).status).toBe(409)
+    expect((await exportPackage(stale)).status).toBe(409)
+    expect(deps.exports.exportZip).not.toHaveBeenCalled()
+    expect(deps.settings.listBackendsWithSecrets).not.toHaveBeenCalled()
     expect(deps.graphicSessions.save).not.toHaveBeenCalled()
     const response = await session('PUT', { ...payload, expectedUpdatedAt: current.updatedAt })
     expect(response.status).toBe(200)

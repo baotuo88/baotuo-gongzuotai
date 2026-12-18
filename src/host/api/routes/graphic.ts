@@ -5,6 +5,14 @@ import { ARTICLE_ARCHETYPES, ARTICLE_LENGTHS, ARTICLE_WORKFLOW_JSON_LIMIT, inspe
 import { articleWithSourceReferences, getArticleParagraphReviews } from '../../../shared/articleEvidence'
 import { buildWechatArticleHtml } from '../../publish/WechatPublishService'
 
+function revisionConflict(body: unknown, current: { updatedAt: string } | null): boolean {
+  if (!body || typeof body !== 'object' || !Object.hasOwn(body, 'expectedUpdatedAt')) return false
+  const expected = (body as { expectedUpdatedAt: unknown }).expectedUpdatedAt
+  return expected === null ? current !== null : typeof expected !== 'string' || current?.updatedAt !== expected
+}
+
+const conflictMessage = '公众号草稿已在其他标签页更新，请先复制当前修改，再刷新查看最新版本。'
+
 /** Graphic studio session persistence and storyboard ZIP export. */
 export function registerGraphicRoutes(deps: ApiDeps, register: RegisterRoute) {
   const { graphicSessions, assets, exports, settings } = deps
@@ -52,6 +60,7 @@ export function registerGraphicRoutes(deps: ApiDeps, register: RegisterRoute) {
     let body
     try { body = validateArticleStageInput(raw) } catch (cause) { return error(cause instanceof Error ? cause.message : '请求体无效') }
     const session = graphicSessions.get()
+    if (revisionConflict(raw, session)) return error(conflictMessage, 409)
     if (!session || session.topic.trim() !== body.topic || session.sourceText !== body.sourceText) return error('主题或素材尚未保存，请稍后重试', 409)
     const savedWorkflow = parseArticleWorkflow(session.articleWorkflowJson)
     if (savedWorkflow.stage !== body.stage || savedWorkflow.style !== body.style || savedWorkflow.styleInstruction !== body.styleInstruction || savedWorkflow.length !== body.length || savedWorkflow.archetype !== body.archetype || savedWorkflow.approved.slice(0, body.stage).some((approved) => !approved) || body.previousDrafts.some((draft, index) => draft !== savedWorkflow.drafts[index])) {
@@ -86,6 +95,7 @@ export function registerGraphicRoutes(deps: ApiDeps, register: RegisterRoute) {
       return error('多风格对照仅支持润色阶段，且需选择 2～3 个不同风格')
     }
     const session = graphicSessions.get()
+    if (revisionConflict(raw, session)) return error(conflictMessage, 409)
     if (!session || session.topic.trim() !== body.topic || session.sourceText !== body.sourceText) return error('主题或素材尚未保存，请稍后重试', 409)
     const savedWorkflow = parseArticleWorkflow(session.articleWorkflowJson)
     if (savedWorkflow.stage !== body.stage || savedWorkflow.style !== body.style || savedWorkflow.styleInstruction !== body.styleInstruction
@@ -116,8 +126,10 @@ export function registerGraphicRoutes(deps: ApiDeps, register: RegisterRoute) {
     return json({ variants })
   })
 
-  register('/api/paipiange.graphic.article-package', ['POST'], async () => {
+  register('/api/paipiange.graphic.article-package', ['POST'], async (request) => {
+    const raw = await request.json().catch(() => null)
     const session = graphicSessions.get()
+    if (revisionConflict(raw, session)) return error(conflictMessage, 409)
     if (!session) return error('当前没有可导出的公众号草稿', 404)
     const workflow = parseArticleWorkflow(session.articleWorkflowJson)
     const content = workflow.drafts[7]?.trim()
@@ -173,13 +185,7 @@ export function registerGraphicRoutes(deps: ApiDeps, register: RegisterRoute) {
         expectedUpdatedAt?: unknown
       } | null
       if (!body) return error('请求体无效')
-      if (Object.hasOwn(body, 'expectedUpdatedAt')) {
-        const current = graphicSessions.get()
-        const conflict = body.expectedUpdatedAt === null
-          ? current !== null
-          : typeof body.expectedUpdatedAt !== 'string' || current?.updatedAt !== body.expectedUpdatedAt
-        if (conflict) return error('公众号草稿已在其他标签页更新；请刷新页面后再继续，避免覆盖新内容', 409)
-      }
+      if (revisionConflict(body, graphicSessions.get())) return error(conflictMessage, 409)
       if (typeof body.articleWorkflowJson === 'string' && body.articleWorkflowJson.length > ARTICLE_WORKFLOW_JSON_LIMIT) return error('长文工作流草稿超过保存上限，请导出后精简再保存', 413)
       if (typeof body.articleWorkflowJson === 'string') {
         try {

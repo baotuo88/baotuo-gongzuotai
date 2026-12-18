@@ -30,6 +30,7 @@ export async function deleteGraphicArticleStylePreset(id: string): Promise<Artic
 }
 
 export async function generateGraphicArticleStage(input: {
+  expectedUpdatedAt?: string | null
   stage: number; topic: string; sourceText: string; previousDrafts: string[]; backendId: string; model?: string
   style: ArticleStyle; styleInstruction: string; length: ArticleLength; archetype: ArticleArchetype
 }, signal?: AbortSignal): Promise<string> {
@@ -38,6 +39,7 @@ export async function generateGraphicArticleStage(input: {
 }
 
 export async function compareGraphicArticleStyles(input: {
+  expectedUpdatedAt?: string | null
   stage: 7; topic: string; sourceText: string; previousDrafts: string[]; backendId: string; model?: string
   style: ArticleStyle; styleInstruction: string; length: ArticleLength; archetype: ArticleArchetype; styles: ArticleStyle[]
 }, signal?: AbortSignal): Promise<Array<{ style: ArticleStyle; text: string; error: string }>> {
@@ -47,8 +49,8 @@ export async function compareGraphicArticleStyles(input: {
   return data.variants
 }
 
-export async function exportGraphicArticlePackage(): Promise<Blob> {
-  return apiFetchBlob('.graphic.article-package', { method: 'POST', body: '{}' })
+export async function exportGraphicArticlePackage(expectedUpdatedAt?: string | null): Promise<Blob> {
+  return apiFetchBlob('.graphic.article-package', { method: 'POST', body: JSON.stringify({ expectedUpdatedAt }) })
 }
 
 /** 调用文本模型把素材拆成多页图文分镜。 */
