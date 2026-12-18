@@ -22,8 +22,9 @@ ENV NODE_ENV=production \
     PAIPIANGE_BROWSER_PATH=/usr/bin/chromium
 
 WORKDIR /app
+# Chromium needs a writable config/cache directory even with a temporary profile.
 RUN apt-get update && apt-get install -y --no-install-recommends chromium ffmpeg ca-certificates fonts-noto-cjk python3 && rm -rf /var/lib/apt/lists/* \
-  && groupadd --system app && useradd --system --gid app --home-dir /app app
+  && groupadd --system app && useradd --system --gid app --create-home --home-dir /home/app app
 RUN corepack enable && corepack prepare pnpm@9.11.0 --activate
 COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --prod --frozen-lockfile --ignore-scripts
@@ -31,6 +32,7 @@ COPY --from=build --chown=app:app /app/lib ./lib
 COPY --from=build --chown=app:app /app/dist ./dist
 RUN mkdir -p /data && chown app:app /data
 USER app
+ENV HOME=/home/app
 EXPOSE 8080
 VOLUME ["/data"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \

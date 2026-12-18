@@ -10,6 +10,7 @@ jobs:
     name: Typecheck + Test + Build
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         node-version: [20, 22]
     steps:
@@ -54,30 +55,39 @@ jobs:
       - name: Build Docker image
         run: docker build -t paipiange-web:ci .
 
-      - name: Smoke-test Docker container
+      - name: Start Docker container and check runtime directories
+        id: smoke
         shell: bash
         run: |
-          docker run -d --name paipiange-ci-smoke \
+          docker run -d --init --shm-size=1g --name paipiange-ci-smoke \
             -p 127.0.0.1:18080:8080 \
             -e PAIPIANGE_ADMIN_PASSWORD=ci-test-password-only \
             -e PAIPIANGE_SESSION_SECRET=ci-test-session-secret-with-more-than-32-chars \
             -e PAIPIANGE_BACKUP_KEY=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
             paipiange-web:ci
-          trap 'docker rm -f paipiange-ci-smoke >/dev/null 2>&1 || true' EXIT
+          docker exec paipiange-ci-smoke node -e '
+            const fs = require("node:fs")
+            for (const dir of [require("node:os").homedir(), process.env.PAIPIANGE_DATA_DIR]) {
+              fs.accessSync(dir, fs.constants.W_OK)
+            }
+            fs.accessSync(process.env.PAIPIANGE_BROWSER_PATH, fs.constants.X_OK)'
 
           ready=false
           for attempt in $(seq 1 30); do
-            if curl --fail --silent http://127.0.0.1:18080/healthz >/dev/null; then
+            if curl --fail --silent --max-time 3 http://127.0.0.1:18080/healthz >/dev/null; then
               ready=true
               break
             fi
             sleep 2
           done
           if [ "$ready" != true ]; then
-            docker logs paipiange-ci-smoke
+            echo '::error::Docker health check timed out'
             exit 1
           fi
 
+      - name: Verify admin login and authenticated health check
+        shell: bash
+        run: |
           curl --fail --silent --show-error \
             -c /tmp/paipiange-ci-cookies.txt \
             -H 'Content-Type: application/json' \
@@ -87,6 +97,9 @@ jobs:
             -b /tmp/paipiange-ci-cookies.txt \
             http://127.0.0.1:18080/api/paipiange.health >/dev/null
 
+      - name: Verify encrypted backup download
+        shell: bash
+        run: |
           backup_name=$(curl --fail --silent --show-error \
             -b /tmp/paipiange-ci-cookies.txt \
             -X POST http://127.0.0.1:18080/api/paipiange.backup | jq -r '.backup.filename')
@@ -101,7 +114,9 @@ jobs:
             -o /tmp/paipiange-ci-backup.sqlite.enc
           test "$(head -c 8 /tmp/paipiange-ci-backup.sqlite.enc)" = "PAIPBK01"
 
-          # Fresh container without model credentials: render the built-in template locally.
+      - name: Render a local video in the container without model credentials
+        shell: bash
+        run: |
           api=http://127.0.0.1:18080/api/paipiange
           request=(curl --fail --silent --show-error --max-time 10 -b /tmp/paipiange-ci-cookies.txt)
           task_id=$("${request[@]}" -H 'Content-Type: application/json' \
@@ -111,14 +126,40 @@ jobs:
             task=$("${request[@]}" "$api.task?id=$task_id" | jq -e '.task')
             case $(jq -r '.status' <<< "$task") in
               success) break ;;
-              failed|cancelled) jq -r '.errorMessage' <<< "$task"; exit 1 ;;
+              failed|cancelled)
+                # Report only known diagnostics, never dump the task or credentials.
+                case $(jq -r '.errorMessage // ""' <<< "$task") in
+                  *浏览器*|*Chromium*) reason='Chromium unavailable or failed to start' ;;
+                  *ffmpeg*) reason='FFmpeg unavailable or failed to encode' ;;
+                  *EACCES*) reason='Permission denied' ;;
+                  *ENOENT*) reason='File or executable missing' ;;
+                  *) reason='Video task failed or was cancelled' ;;
+                esac
+                echo "::error::$reason"
+                exit 1 ;;
             esac
             sleep 1
           done
-          asset_id=$(jq -er 'select(.status == "success" and .result.usedFallback == true) | .result.assetId' <<< "$task")
+          if ! jq -e '.status == "success"' <<< "$task" >/dev/null; then
+            echo '::error::Video task timed out'
+            exit 1
+          fi
+          asset_id=$(jq -er 'select(.result.usedFallback == true) | .result.assetId' <<< "$task")
           "${request[@]}" "$api.asset?id=$asset_id" -o /tmp/paipiange-ci-video.mp4
-          ffprobe -v error -select_streams v:0 -count_frames -show_streams -of json /tmp/paipiange-ci-video.mp4 \
-            | jq -e '.streams[0] | .codec_name == "h264" and .nb_read_frames == "12"'
+
+      - name: Decode MP4 and verify 12 H.264 frames
+        shell: bash
+        run: |
+          stream=$(ffprobe -v error -select_streams v:0 -count_frames \
+            -show_entries stream=codec_name,nb_read_frames -of json /tmp/paipiange-ci-video.mp4 | jq -ec '.streams[0]')
+          if ! jq -e '.codec_name == "h264" and (.nb_read_frames | tonumber) == 12' <<< "$stream"; then
+            echo "::error::Expected 12 H.264 frames, got $stream"
+            exit 1
+          fi
+
+      - name: Clean up smoke-test container
+        if: always() && steps.smoke.outcome != 'skipped'
+        run: docker rm -fv paipiange-ci-smoke
 
       - name: Dry-run pack
         run: npm pack --dry-run
