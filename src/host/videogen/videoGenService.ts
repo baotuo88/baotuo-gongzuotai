@@ -127,7 +127,7 @@ export async function generateVideo(
   }
 
   const browser = findBrowser()
-  if (!browser) throw new Error('未找到 Edge/Chrome，无法渲染视频')
+  if (!browser) throw new Error('未找到 Chromium、Edge 或 Chrome，请检查 PAIPIANGE_BROWSER_PATH')
   findFfmpeg() // 提前校验，避免渲染一半才发现缺 ffmpeg
 
   const workDir = join(tmpdir(), `paipiange-video-${Date.now()}-${Math.floor(Math.random() * 1e6)}`)
@@ -214,7 +214,7 @@ async function generateMultiScene(
 ): Promise<VideoGenResult> {
   const { width, height, fps, durationSec } = dim
   const browser = findBrowser()
-  if (!browser) throw new Error('未找到 Edge/Chrome，无法渲染视频')
+  if (!browser) throw new Error('未找到 Chromium、Edge 或 Chrome，请检查 PAIPIANGE_BROWSER_PATH')
   findFfmpeg()
 
   // 风格约束（贯穿所有幕）

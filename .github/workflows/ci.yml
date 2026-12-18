@@ -101,5 +101,24 @@ jobs:
             -o /tmp/paipiange-ci-backup.sqlite.enc
           test "$(head -c 8 /tmp/paipiange-ci-backup.sqlite.enc)" = "PAIPBK01"
 
+          # Fresh container without model credentials: render the built-in template locally.
+          api=http://127.0.0.1:18080/api/paipiange
+          request=(curl --fail --silent --show-error --max-time 10 -b /tmp/paipiange-ci-cookies.txt)
+          task_id=$("${request[@]}" -H 'Content-Type: application/json' \
+            --data '{"topic":"CI render","durationSec":1,"fps":12,"maxAttempts":1}' \
+            "$api.video.enqueue" | jq -er '.task.id')
+          for attempt in $(seq 1 60); do
+            task=$("${request[@]}" "$api.task?id=$task_id" | jq -e '.task')
+            case $(jq -r '.status' <<< "$task") in
+              success) break ;;
+              failed|cancelled) jq -r '.errorMessage' <<< "$task"; exit 1 ;;
+            esac
+            sleep 1
+          done
+          asset_id=$(jq -er 'select(.status == "success" and .result.usedFallback == true) | .result.assetId' <<< "$task")
+          "${request[@]}" "$api.asset?id=$asset_id" -o /tmp/paipiange-ci-video.mp4
+          ffprobe -v error -select_streams v:0 -count_frames -show_streams -of json /tmp/paipiange-ci-video.mp4 \
+            | jq -e '.streams[0] | .codec_name == "h264" and .nb_read_frames == "12"'
+
       - name: Dry-run pack
         run: npm pack --dry-run

@@ -7,12 +7,14 @@
  * FFmpeg 合成。仅依赖 Node 内置能力（node:http、node:child_process）与 ws。
  */
 
-import { spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, openSync, writeSync, closeSync, readFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, openSync, writeSync, closeSync, readFileSync, rm } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createServer, type Server } from 'node:http'
 import { createBrowserWebSocket, type BrowserWebSocket } from '../lib/cdp-websocket'
+import { findBrowser, type BrowserBin } from '../lib/browser'
+export { findBrowser, type BrowserBin } from '../lib/browser'
 
 /** CDP 请求/响应封装，用 ws 包的浏览器风格 WebSocket。 */
 class CdpClient {
@@ -49,30 +51,13 @@ class CdpClient {
 
   close() {
     try {
+      // Edge can hand off to a child process, so killing the launcher alone is insufficient.
+      this.ws.send(JSON.stringify({ id: this.nextId++, method: 'Browser.close' }))
       this.ws.close()
     } catch {
       /* ignore */
     }
   }
-}
-
-export interface BrowserBin {
-  path: string
-  label: string
-}
-
-/** 定位本机可用的无头浏览器（优先 Edge，其次 Chrome）。 */
-export function findBrowser(): BrowserBin | null {
-  const candidates: BrowserBin[] = [
-    { path: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', label: 'Edge' },
-    { path: 'C:/Program Files/Microsoft/Edge/Application/msedge.exe', label: 'Edge' },
-    { path: 'C:/Program Files/Google/Chrome/Application/chrome.exe', label: 'Chrome' },
-    { path: 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe', label: 'Chrome' },
-  ]
-  for (const c of candidates) {
-    if (existsSync(c.path)) return c
-  }
-  return null
 }
 
 export interface RenderResult {
@@ -117,9 +102,8 @@ function startServer(html: string): Promise<{ server: Server; port: number }> {
 }
 
 /** 启动无头浏览器并等待 DevTools 端口就绪。 */
-async function launchBrowser(browser: BrowserBin, width: number, height: number): Promise<{ proc: ChildProcess; wsUrl: string }> {
-  const userDataDir = join(tmpdir(), `paipiange-cdp-${Date.now()}-${Math.floor(Math.random() * 1e6)}`)
-  mkdirSync(userDataDir, { recursive: true })
+async function launchBrowser(browser: BrowserBin, width: number, height: number): Promise<{ stop: () => void; wsUrl: string }> {
+  const userDataDir = mkdtempSync(join(tmpdir(), 'paipiange-cdp-'))
 
   const proc = spawn(
     browser.path,
@@ -140,11 +124,31 @@ async function launchBrowser(browser: BrowserBin, width: number, height: number)
     { stdio: 'ignore', windowsHide: true },
   )
 
+  const stop = () => {
+    proc.kill()
+    rm(userDataDir, { recursive: true, force: true, maxRetries: 5 }, () => {})
+  }
+  let launchError: Error | undefined
+  proc.on('error', (cause) => { launchError = cause })
+  try {
+    const wsUrl = await waitForBrowser(userDataDir, () => {
+      if (launchError) throw launchError
+      if (proc.exitCode || proc.signalCode) throw new Error('无头浏览器提前退出，请检查浏览器配置')
+    })
+    return { stop, wsUrl }
+  } catch (cause) {
+    stop()
+    throw cause
+  }
+}
+
+async function waitForBrowser(userDataDir: string, checkRunning: () => void): Promise<string> {
   // 读取 DevToolsActivePort 文件获取调试端口
   const portFile = join(userDataDir, 'DevToolsActivePort')
   let port = -1
   const deadline = Date.now() + 15000
   while (Date.now() < deadline) {
+    checkRunning()
     if (existsSync(portFile)) {
       const content = readFileSync(portFile, 'utf8').trim().split(/\r?\n/)
       if (content[0]) {
@@ -160,6 +164,7 @@ async function launchBrowser(browser: BrowserBin, width: number, height: number)
   let wsUrl = ''
   const wsDeadline = Date.now() + 10000
   while (Date.now() < wsDeadline && !wsUrl) {
+    checkRunning()
     try {
       const res = await fetch(`http://127.0.0.1:${port}/json/list`)
       const list = (await res.json()) as Array<{ type: string; webSocketDebuggerUrl: string }>
@@ -172,7 +177,7 @@ async function launchBrowser(browser: BrowserBin, width: number, height: number)
   }
   if (!wsUrl) throw new Error('未获取到页面 WebSocket 调试地址')
 
-  return { proc, wsUrl }
+  return wsUrl
 }
 
 /**
@@ -181,17 +186,19 @@ async function launchBrowser(browser: BrowserBin, width: number, height: number)
 export async function renderHtmlToMjpeg(options: RenderHtmlOptions): Promise<RenderResult> {
   const { html, totalFrames, width, height, fps, outDir, onProgress } = options
   const browser = options.browser ?? findBrowser()
-  if (!browser) throw new Error('未找到可用的无头浏览器（Edge/Chrome）')
+  if (!browser) throw new Error('未找到 Chromium、Edge 或 Chrome，请检查 PAIPIANGE_BROWSER_PATH')
 
   mkdirSync(outDir, { recursive: true })
   const mjpegPath = join(outDir, 'frames.mjpeg')
-  const fd = openSync(mjpegPath, 'w')
-
   const { server, port } = await startServer(html)
-  const { proc, wsUrl } = await launchBrowser(browser, width, height)
-
-  const cdp = new CdpClient(wsUrl)
+  let stop: (() => void) | undefined
+  let cdp: CdpClient | undefined
+  let fd: number | undefined
   try {
+    const launched = await launchBrowser(browser, width, height)
+    stop = launched.stop
+    cdp = new CdpClient(launched.wsUrl)
+    fd = openSync(mjpegPath, 'w')
     await cdp.send('Emulation.setDeviceMetricsOverride', {
       width,
       height,
@@ -223,15 +230,11 @@ export async function renderHtmlToMjpeg(options: RenderHtmlOptions): Promise<Ren
       onProgress?.(f + 1, totalFrames)
     }
   } finally {
-    cdp.close()
-    try {
-      proc.kill()
-    } catch {
-      /* ignore */
-    }
+    cdp?.close()
+    stop?.()
     server.close()
+    if (fd !== undefined) closeSync(fd)
   }
-  closeSync(fd)
 
   return { mjpegPath, totalFrames, width, height, fps }
 }

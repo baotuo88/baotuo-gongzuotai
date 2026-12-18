@@ -21,6 +21,8 @@ import type { StoragePaths } from '../storage/paths'
 import { resolvePrivatePath } from '../storage/paths'
 import type { StorybookRepository } from '../storage/StorybookRepository'
 import { createBrowserWebSocket, type BrowserWebSocket } from '../lib/cdp-websocket'
+import { findBrowser as findPdfBrowser } from '../lib/browser'
+export { findBrowser as findPdfBrowser, type BrowserBin as PdfBrowserInfo } from '../lib/browser'
 
 const MAX_ZIP_TOTAL_BYTES = 200 * 1024 * 1024
 const PDF_TIMEOUT_MS = 60_000
@@ -55,30 +57,6 @@ export interface StorybookExportOptions {
     translations: Map<string, { title: string; text: string }>
     audioByPage?: Map<string, Array<{ language: string; mimeType: string; data: Buffer; durationMs: number }>>
   }
-}
-
-export interface PdfBrowserInfo {
-  path: string
-  label: string
-}
-
-export function findPdfBrowser(): PdfBrowserInfo | null {
-  const candidates: PdfBrowserInfo[] = [
-    { path: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', label: 'Microsoft Edge' },
-    { path: 'C:/Program Files/Microsoft/Edge/Application/msedge.exe', label: 'Microsoft Edge' },
-    { path: 'C:/Program Files/Google/Chrome/Application/chrome.exe', label: 'Google Chrome' },
-    { path: 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe', label: 'Google Chrome' },
-    { path: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', label: 'Google Chrome' },
-    { path: '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', label: 'Microsoft Edge' },
-    { path: '/usr/bin/google-chrome', label: 'Google Chrome' },
-    { path: '/usr/bin/chromium', label: 'Chromium' },
-    { path: '/usr/bin/chromium-browser', label: 'Chromium' },
-    { path: '/usr/bin/microsoft-edge', label: 'Microsoft Edge' },
-  ]
-  for (const c of candidates) {
-    if (existsSync(c.path)) return c
-  }
-  return null
 }
 
 function loadBundledOflFonts(): Map<string, Buffer> {
