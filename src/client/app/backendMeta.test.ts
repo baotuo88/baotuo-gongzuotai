@@ -49,7 +49,17 @@ describe('isPoolBackend', () => {
   })
 })
 
-describe('custom TTS backend metadata & form helpers', () => {
+describe('backend metadata & form helpers', () => {
+  it('keeps the Muse protocol and saved backend ID when probing a redacted backend', () => {
+    const saved: Backend = {
+      id: 'image-1', name: 'Muse', kind: 'llm-image', createdAt: '', updatedAt: '',
+      llm: { baseUrl: 'https://muse.example/v1', model: 'image', protocol: 'muse2api', hasApiKey: true },
+    }
+    expect(buildTestInput(toForm(saved), saved.id)).toMatchObject({
+      kind: saved.kind, backendId: saved.id, llm: { protocol: 'muse2api', model: 'image', apiKey: '' },
+    })
+  })
+
   it('offers separate Muse2API chat and asynchronous image setup presets without inventing host/model values', () => {
     const image = CLOUD_PRESETS.find((preset) => preset.name.includes('Muse2API 图片'))!
     const imageForm = { ...EMPTY_FORM, name: image.name, kind: image.kind, imageProtocol: image.protocol!, model: image.modelHint, baseUrl: image.baseUrl }

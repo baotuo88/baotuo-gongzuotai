@@ -1,7 +1,7 @@
 import { Cpu, Lightning, PencilSimple, Plus, Trash } from '@phosphor-icons/react'
 import { useEffect, useState } from 'react'
 import { deleteBackend, listBackends, testBackend, type Backend } from './hostClient'
-import { CLOUD_PRESETS, EMPTY_FORM, KIND_META, TTS_PRESETS, isPoolBackend, summaryOf, toForm, type BackendForm, type Toast } from './backendMeta'
+import { CLOUD_PRESETS, EMPTY_FORM, KIND_META, TTS_PRESETS, buildTestInput, isPoolBackend, summaryOf, toForm, type BackendForm, type Toast } from './backendMeta'
 import { BackendFormModal } from './BackendFormModal'
 
 /**
@@ -64,19 +64,12 @@ export function BackendManager({ onToast }: { onToast: Toast }) {
     setTesting(true)
     setTestResult(null)
     try {
-      let result
-      if (backend.kind === 'comfyui' && backend.comfyui) {
-        result = await testBackend({ kind: 'comfyui', backendId: backend.id, comfyui: { server: backend.comfyui.server } })
-      } else if (backend.kind === 'llm-image' && backend.llm) {
-        result = await testBackend({ kind: 'llm-image', backendId: backend.id, llm: { baseUrl: backend.llm.baseUrl, apiKey: backend.llm.apiKey ?? '', model: backend.llm.model } })
-      } else if (backend.kind === 'llm-text' && backend.text) {
-        result = await testBackend({ kind: 'llm-text', backendId: backend.id, text: { provider: backend.text.provider, baseUrl: backend.text.baseUrl, apiKey: backend.text.apiKey ?? '', model: backend.text.model } })
-      } else if (backend.kind === 'tts' && backend.tts) {
-        result = await testBackend({ kind: 'tts', backendId: backend.id, tts: { protocol: backend.tts.protocol, baseUrl: backend.tts.baseUrl, apiKey: backend.tts.apiKey ?? '', model: backend.tts.model, voicesUrl: backend.tts.voicesUrl } })
-      } else {
+      const input = backend.kind === 'comfyui' && !backend.comfyui ? null : buildTestInput(toForm(backend), backend.id)
+      if (!input) {
         onToast('后端配置不完整，无法测试', 'info')
         return
       }
+      const result = await testBackend(input)
       setTestResult(result)
       onToast(result.ok ? '连接正常' : result.message, result.ok ? 'success' : 'warning')
     } catch (cause) {

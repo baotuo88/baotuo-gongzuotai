@@ -55,8 +55,7 @@ async function testLlmImage(config: { baseUrl: string; apiKey: string; model: st
   if (!base) return { ok: false, kind: 'llm-image', message: '未填写 Base URL' }
   const started = Date.now()
   try {
-    // A bare GET on the base URL is enough to confirm the endpoint is reachable
-    // and credentialed (many gateways return 401 without a key, 404/200 with).
+    // Muse advertises models explicitly. A generic base URL only checks reachability.
     const target = config.protocol === 'muse2api' ? `${base}/models` : base
     const response = await fetch(target, {
       headers: config.apiKey ? { authorization: `Bearer ${config.apiKey}` } : {},
@@ -74,8 +73,7 @@ async function testLlmImage(config: { baseUrl: string; apiKey: string; model: st
       if (!models.includes(config.model)) return { ok: false, kind: 'llm-image', message: `Muse2API 可达，但模型「${config.model}」不在 /models 列表中`, latencyMs }
       return { ok: true, kind: 'llm-image', message: `Muse2API 图片接口可达，模型「${config.model}」已列出`, latencyMs }
     }
-    // 2xx or 404 both mean the host is reachable and routed correctly.
-    return { ok: true, kind: 'llm-image', message: `图片 API 可达（HTTP ${response.status}）`, latencyMs }
+    return baseProbeResult('llm-image', response, latencyMs)
   } catch (cause) {
     const latencyMs = Date.now() - started
     const message = cause instanceof Error && cause.name === 'TimeoutError'
@@ -83,6 +81,14 @@ async function testLlmImage(config: { baseUrl: string; apiKey: string; model: st
       : `无法连接：${cause instanceof Error ? cause.message : String(cause)}`
     return { ok: false, kind: 'llm-image', message, latencyMs }
   }
+}
+
+// Some gateways have no GET route for the API root. Never accept errors from /models.
+function baseProbeResult(kind: 'llm-image' | 'llm-text', response: Response, latencyMs: number): ConnectionTestResult {
+  const label = kind === 'llm-image' ? '图片' : '文字'
+  const ok = response.ok || response.status === 404 || response.status === 405
+  const message = ok ? '服务可达，未验证模型' : '服务返回异常状态'
+  return { ok, kind, message: `${label} API ${message}（HTTP ${response.status}）`, latencyMs }
 }
 
 /**
@@ -173,7 +179,7 @@ async function testLlmText(
       if (response.status === 401 || response.status === 403) {
         return { ok: false, kind: 'llm-text', message: `认证失败（HTTP ${response.status}），请检查 API Key`, latencyMs }
       }
-      return { ok: true, kind: 'llm-text', message: `文字 API 可达（HTTP ${response.status}）`, latencyMs }
+      return baseProbeResult('llm-text', response, latencyMs)
     } catch (cause) {
       const latencyMs = Date.now() - started
       const message = cause instanceof Error && cause.name === 'TimeoutError'
